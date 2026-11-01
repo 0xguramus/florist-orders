@@ -242,10 +242,10 @@ function startEdit(id) {
   window.scrollTo({ top: 0, behavior: 'smooth' }); // ფორმა იმავე გვერდზე, ზემოთაა
   editingId = id;
   clearErrors();
-  $('#form-title').textContent = `შეკვეთის რედაქტირება (№${o.number})`;
+  $('#form-title').textContent = `შეკვეთის რედაქტირება (${numLabel(o)})`;
   $('#btn-save').textContent = 'ცვლილებების შენახვა';
   $('#btn-cancel').hidden = false;
-  $('#f-number').value = o.number;
+  $('#f-number').value = o.number ?? '';
   editingId = o.id;
   $('#f-date').value = dayOf(o.date);
   $('#f-price').value = o.price ?? '';
@@ -271,10 +271,11 @@ $('#order-form').addEventListener('submit', async e => {
   if (saving) return;
   clearErrors();
   let ok = true;
-  const number = parseInt($('#f-number').value, 10);
-  if (!number || number < 1) {
-    $('#err-number').textContent = 'მიუთითეთ შეკვეთის ნომერი.'; ok = false;
-  } else if (db.orders.some(o => o.number === number && !sameId(o.id, editingId))) {
+  const numRaw = $('#f-number').value.trim();
+  const number = numRaw === '' ? null : parseInt(numRaw, 10);
+  if (number !== null && (!number || number < 1)) {
+    $('#err-number').textContent = 'შეკვეთის ნომერი არასწორია.'; ok = false;
+  } else if (number !== null && db.orders.some(o => o.number === number && !sameId(o.id, editingId))) {
     $('#err-number').textContent = `№${number} უკვე არსებობს. ჩაწერეთ სხვა ნომერი.`; ok = false;
   }
   if (!ok) $('#f-number').classList.add('invalid');
@@ -298,11 +299,11 @@ $('#order-form').addEventListener('submit', async e => {
     if (wasEdit) {
       const { order } = await api(`orders/${editingId}`, { method: 'PUT', body: data });
       db.orders = db.orders.map(o => sameId(o.id, order.id) ? order : o);
-      toast(`შეკვეთა №${number} განახლდა.`);
+      toast(number ? `შეკვეთა №${number} განახლდა.` : 'შეკვეთა განახლდა.');
     } else {
       const { order } = await api('orders', { method: 'POST', body: data });
       db.orders.push(order);
-      toast(`შეკვეთა №${number} შენახულია.`);
+      toast(number ? `შეკვეთა №${number} შენახულია.` : 'შეკვეთა შენახულია.');
     }
   } catch (err) {
     saving = false; btn.disabled = false; btn.textContent = label;
@@ -372,13 +373,14 @@ $('#btn-new-flower').onclick = async () => {
 $('#new-flower').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#btn-new-flower').click(); } });
 
 /* ---------- შეკვეთების სია ---------- */
+const numLabel = o => o.number == null ? 'უნომრო' : `№${o.number}`;
 const empty = (emoji, text) => `<div class="empty"><div class="empty-ic" aria-hidden="true">${emoji}</div><p>${text}</p></div>`;
 // ისტორიაში ნაჩვენები შეკვეთები: პერიოდი + ნომრით ძებნა (CSV-იც ამას იყენებს)
 function visibleOrders() {
   const q = $('#search').value.trim();
   return db.orders
-    .filter(o => ordersRange.has(o) && (!q || String(o.number).includes(q)))
-    .sort((a, b) => dayOf(b.date).localeCompare(dayOf(a.date)) || b.number - a.number);
+    .filter(o => ordersRange.has(o) && (!q || (o.number != null && String(o.number).includes(q))))
+    .sort((a, b) => dayOf(b.date).localeCompare(dayOf(a.date)) || (b.number ?? 0) - (a.number ?? 0) || b.id - a.id);
 }
 function renderOrders() {
   const q = $('#search').value.trim(), filtered = ordersRange.mode !== 'all';
@@ -394,7 +396,7 @@ function renderOrders() {
     return `
     <article class="card order" data-id="${o.id}">
       <div class="card-h">
-        <div class="num">№${o.number}</div>
+        <div class="num${o.number == null ? ' no-num' : ''}">${numLabel(o)}</div>
         ${o.price != null && o.price !== '' ? `<div class="price">${money(o.price)}</div>` : ''}
       </div>
       <div class="meta">
@@ -412,17 +414,17 @@ function renderOrders() {
   $$('[data-edit]').forEach(b => b.onclick = () => startEdit(b.dataset.edit));
   $$('[data-del]').forEach(b => b.onclick = async () => {
     const o = db.orders.find(x => sameId(x.id, b.dataset.del));
-    if (!o || !confirm(`წაიშალოს შეკვეთა №${o.number}? ამ მოქმედებას ვეღარ გააუქმებთ.`)) return;
+    if (!o || !confirm(`წაიშალოს შეკვეთა ${o.number == null ? `(${fmtDate(o.date)}, უნომრო)` : `№${o.number}`}? ამ მოქმედებას ვეღარ გააუქმებთ.`)) return;
     // ოპტიმისტურად: ბარათი მაშინვე ქრება; შეცდომისას ბრუნდება
     if (sameId(editingId, o.id)) resetForm();
     db.orders = db.orders.filter(x => !sameId(x.id, o.id)); renderOrders();
-    toast(`შეკვეთა №${o.number} წაიშალა.`);
+    toast(o.number == null ? 'შეკვეთა წაიშალა.' : `შეკვეთა №${o.number} წაიშალა.`);
     try {
       await api(`orders/${o.id}`, { method: 'DELETE' });
     } catch (err) {
       if (err.status === 404) return;
       if (!db.orders.some(x => sameId(x.id, o.id))) db.orders.push(o);
-      renderCurrent(); toast(`№${o.number} ვერ წაიშალა: ${err.message}`);
+      renderCurrent(); toast(`შეკვეთა ვერ წაიშალა: ${err.message}`);
     }
   });
   markEditing();
@@ -557,9 +559,9 @@ $('#btn-csv').onclick = () => {
   const head = ['შეკვეთის ნომერი', 'თარიღი', 'ყვავილი', 'რაოდენობა', 'ფასი (₾)', 'შენიშვნა'];
   const cell = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const lines = [head.map(cell).join(',')];
-  [...list].sort((a, b) => a.number - b.number).forEach(o => {
+  [...list].sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || dayOf(a.date).localeCompare(dayOf(b.date))).forEach(o => {
     o.items.forEach((i, idx) => lines.push([
-      o.number, dayOf(o.date),
+      o.number ?? '', dayOf(o.date),
       flowerName(i.flowerId) || i.name, i.qty, idx === 0 ? (o.price ?? '') : '', idx === 0 ? o.note : '',
     ].map(cell).join(',')));
   });

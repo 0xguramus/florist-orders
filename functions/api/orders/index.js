@@ -12,8 +12,8 @@ export const onRequestPost = handler(async ({ request, env }) => {
     // One batch = one transaction: if the number is taken, nothing is written.
     [ins] = await db.batch([
       db.prepare('INSERT INTO orders (number, date, price, note) VALUES (?, ?, ?, ?) RETURNING id').bind(o.number, o.date, o.price, o.note),
-      ...o.items.map(it => db.prepare('INSERT INTO order_items (order_id, flower_id, flower_name, qty) VALUES ((SELECT id FROM orders WHERE number = ?), ?, ?, ?)')
-        .bind(o.number, it.flowerId, it.name, it.qty)),
+      ...o.items.map(it => db.prepare('INSERT INTO order_items (order_id, flower_id, flower_name, qty) VALUES ((SELECT MAX(id) FROM orders), ?, ?, ?)')
+        .bind(it.flowerId, it.name, it.qty)),
     ]);
   } catch (e) {
     if (isUniqueNumberError(e)) throw duplicateNumber(o.number);

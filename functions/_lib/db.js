@@ -3,7 +3,7 @@ export const DEFAULT_FLOWERS = ['ვარდი წითელი', 'ვარ
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS flowers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-  `CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, number INTEGER NOT NULL UNIQUE, date TEXT NOT NULL, price REAL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, number INTEGER UNIQUE, date TEXT NOT NULL, price REAL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE INDEX IF NOT EXISTS idx_orders_date ON orders(date)`,
   `CREATE TABLE IF NOT EXISTS order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, flower_id INTEGER REFERENCES flowers(id), flower_name TEXT NOT NULL, qty INTEGER NOT NULL CHECK (qty > 0))`,
   `CREATE INDEX IF NOT EXISTS idx_items_order ON order_items(order_id)`,
@@ -19,7 +19,7 @@ const SCHEMA = [
 ];
 
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '3';
+export const SCHEMA_VERSION = '4';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {
@@ -29,6 +29,7 @@ export function ensureSchema(env) {
       const db = env.DB;
       const cur = await db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).first('value').catch(() => null); // meta may not exist yet
       if (cur === SCHEMA_VERSION) return;
+      await migrateOrdersNumberNullable(db);
       // Idempotent: CREATE ... IF NOT EXISTS never drops data.
       await db.batch(SCHEMA.map(s => db.prepare(s)));
       // Seed the default flower list exactly once (an emptied list stays empty).
@@ -40,6 +41,31 @@ export function ensureSchema(env) {
     })().catch(e => { ready = null; throw e; });
   }
   return ready;
+}
+
+// v4: orders.number becomes optional (NULL allowed; SQLite UNIQUE still blocks duplicate non-empty numbers).
+// SQLite can't drop NOT NULL in place, so rebuild orders + order_items in ONE transaction, copying every row.
+// order_items is rebuilt first pointing at orders_new, so dropping the old orders table cascades nothing.
+async function migrateOrdersNumberNullable(db) {
+  const sql = await db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'`).first('sql').catch(() => null);
+  if (!sql || !/number\s+INTEGER\s+NOT\s+NULL/i.test(sql)) return;
+  const [o, i] = await db.batch([db.prepare('SELECT COUNT(*) c FROM orders'), db.prepare('SELECT COUNT(*) c FROM order_items')]);
+  await db.batch([
+    `PRAGMA defer_foreign_keys = true`,
+    `CREATE TABLE orders_new (id INTEGER PRIMARY KEY AUTOINCREMENT, number INTEGER UNIQUE, date TEXT NOT NULL, price REAL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+    `INSERT INTO orders_new (id, number, date, price, note, created_at, updated_at) SELECT id, number, date, price, note, created_at, updated_at FROM orders`,
+    `CREATE TABLE order_items_new (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders_new(id) ON DELETE CASCADE, flower_id INTEGER REFERENCES flowers(id), flower_name TEXT NOT NULL, qty INTEGER NOT NULL CHECK (qty > 0))`,
+    `INSERT INTO order_items_new (id, order_id, flower_id, flower_name, qty) SELECT id, order_id, flower_id, flower_name, qty FROM order_items`,
+    `DROP TABLE order_items`,
+    `DROP TABLE orders`,
+    `ALTER TABLE orders_new RENAME TO orders`,
+    `ALTER TABLE order_items_new RENAME TO order_items`,
+    `CREATE INDEX IF NOT EXISTS idx_orders_date ON orders(date)`,
+    `CREATE INDEX IF NOT EXISTS idx_items_order ON order_items(order_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_items_flower ON order_items(flower_id)`,
+  ].map(q => db.prepare(q)));
+  const [o2, i2] = await db.batch([db.prepare('SELECT COUNT(*) c FROM orders'), db.prepare('SELECT COUNT(*) c FROM order_items')]);
+  if (o2.results[0].c !== o.results[0].c || i2.results[0].c !== i.results[0].c) console.error('orders migration row count mismatch', o.results, i.results, o2.results, i2.results);
 }
 
 export class HttpError extends Error {
@@ -72,7 +98,7 @@ export function parseId(v) {
 }
 
 export async function loadOrders(db, where = '', binds = []) {
-  const { results: orders } = await db.prepare(`SELECT id, number, date, price, note FROM orders ${where} ORDER BY date DESC, number DESC`).bind(...binds).all();
+  const { results: orders } = await db.prepare(`SELECT id, number, date, price, note FROM orders ${where} ORDER BY date DESC, number DESC, id DESC`).bind(...binds).all();
   if (!orders.length) return [];
   const ids = orders.map(o => o.id);
   const items = [];
@@ -88,8 +114,13 @@ export async function loadOrders(db, where = '', binds = []) {
 
 // Validates an order payload; resolves flower names from the DB.
 export async function validateOrder(db, body) {
-  const number = Number(body?.number);
-  if (!Number.isInteger(number) || number < 1 || number > 1e12) throw new HttpError(400, 'მიუთითეთ შეკვეთის სწორი ნომერი.');
+  // Number is optional: empty/missing → NULL (several orders may have no number).
+  const raw = body?.number;
+  let number = null;
+  if (raw !== null && raw !== undefined && String(raw).trim() !== '') {
+    number = Number(raw);
+    if (!Number.isInteger(number) || number < 1 || number > 1e12) throw new HttpError(400, 'შეკვეთის ნომერი არასწორია.');
+  }
   const date = validDate(body?.date);
   let price = body?.price;
   if (price === '' || price === undefined) price = null;
@@ -167,7 +198,7 @@ export function cleanName(v) {
 export async function loadAll(db) {
   const [fl, or, oi, wo, wi] = await db.batch([
     db.prepare('SELECT id, name FROM flowers WHERE active = 1 ORDER BY id'),
-    db.prepare('SELECT id, number, date, price, note FROM orders ORDER BY date DESC, number DESC'),
+    db.prepare('SELECT id, number, date, price, note FROM orders ORDER BY date DESC, number DESC, id DESC'),
     db.prepare('SELECT order_id, flower_id, flower_name, qty FROM order_items ORDER BY id'),
     db.prepare('SELECT id, date, reason, note FROM write_offs ORDER BY date DESC, id DESC'),
     db.prepare('SELECT write_off_id, flower_id, flower_name, qty FROM write_off_items ORDER BY id'),
