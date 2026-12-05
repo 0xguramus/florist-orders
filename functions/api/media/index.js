@@ -1,5 +1,5 @@
 import { handler, json, HttpError } from '../../_lib/db.js';
-import { bucket, classify, cleanFilename, newKey, insertMedia, meta, toItem, COLS, SINGLE_MAX } from '../../_lib/media.js';
+import { bucket, classify, cleanFilename, newKey, insertMedia, meta, toItem, COLS, FROM, SINGLE_MAX } from '../../_lib/media.js';
 
 // GET /api/media?kind=photo|video&before=<id>&limit=60 — ახლიდან ძველისკენ, გვერდ-გვერდ
 export const onRequestGet = handler(async ({ request, env }) => {
@@ -7,9 +7,9 @@ export const onRequestGet = handler(async ({ request, env }) => {
   const kind = q.get('kind'), before = Number(q.get('before')) || 0;
   const limit = Math.min(Math.max(parseInt(q.get('limit'), 10) || 60, 1), 100);
   const where = [], binds = [];
-  if (kind === 'photo' || kind === 'video') { where.push('kind = ?'); binds.push(kind); }
-  if (before > 0) { where.push('id < ?'); binds.push(before); }
-  const stmts = [db.prepare(`SELECT ${COLS} FROM media ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).bind(...binds, limit + 1)];
+  if (kind === 'photo' || kind === 'video') { where.push('m.kind = ?'); binds.push(kind); }
+  if (before > 0) { where.push('m.id < ?'); binds.push(before); }
+  const stmts = [db.prepare(`SELECT ${COLS} FROM ${FROM} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY m.id DESC LIMIT ?`).bind(...binds, limit + 1)];
   if (!before) stmts.push(db.prepare('SELECT kind, COUNT(*) n, COALESCE(SUM(size), 0) bytes FROM media GROUP BY kind'));
   const [list, st] = await db.batch(stmts);
   const rows = list.results, more = rows.length > limit;
@@ -23,7 +23,7 @@ export const onRequestGet = handler(async ({ request, env }) => {
 });
 
 // POST /api/media?name=&type=&w=&h=&d= — ერთი ფაილი (ბოდი = ფაილის ბაიტები). დიდი ფაილები multipart-ით იტვირთება.
-export const onRequestPost = handler(async ({ request, env }) => {
+export const onRequestPost = handler(async ({ request, env, data }) => {
   const q = new URL(request.url).searchParams;
   const MEDIA = bucket(env);
   const name = cleanFilename(q.get('name'));
@@ -43,6 +43,6 @@ export const onRequestPost = handler(async ({ request, env }) => {
     size = (await MEDIA.put(key, buf, { httpMetadata: { contentType: mime } })).size;
   }
   if (!size) { await MEDIA.delete(key); throw new HttpError(400, 'ფაილი ცარიელია.'); }
-  const item = await insertMedia(env.DB, env, { key, mime, kind, name, size, ...meta(Object.fromEntries(q)) });
+  const item = await insertMedia(env.DB, env, { key, mime, kind, name, size, ...meta(Object.fromEntries(q)) }, data.user);
   return json({ item }, 201);
 });

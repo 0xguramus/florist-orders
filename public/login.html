@@ -18,8 +18,8 @@
 <link rel="preload" href="/fonts/FiraGO-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <!-- აპის ფაილები წინასწარ, სანამ პაროლს წერთ: შესვლის შემდეგ გვერდი მყისიერად იხსნება -->
-<link rel="prefetch" href="/style.css?v=14" as="style">
-<link rel="prefetch" href="/app.js?v=14" as="script">
+<link rel="prefetch" href="/style.css?v=15" as="style">
+<link rel="prefetch" href="/app.js?v=15" as="script">
 <link rel="prefetch" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="prefetch" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -42,6 +42,8 @@ label{display:block;font-size:13px;font-weight:500;color:var(--mu)}
 input{display:block;width:100%;font:inherit;font-size:16px;color:var(--tx);padding:12px 52px 12px 14px;border:1.5px solid transparent;border-radius:var(--r-sm);background:var(--field);min-height:50px;-webkit-appearance:none;appearance:none;transition:border-color .15s,box-shadow .15s}
 input:focus{outline:none;border-color:var(--ac);background:var(--card);box-shadow:0 0 0 4px color-mix(in srgb,var(--ac) 14%,transparent)}
 input.invalid{border-color:var(--red);background:var(--red-2)}
+input.plain{padding-right:14px}
+.l2{margin-top:14px}
 .eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:10px;background:none;color:var(--mu);display:grid;place-items:center;cursor:pointer}
 .eye svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .err{color:var(--red);font-size:13px;font-weight:500;min-height:0;margin:8px 2px 0}
@@ -57,10 +59,11 @@ button.go:disabled{opacity:.7;cursor:progress}
 <main class="box">
   <div class="logo" aria-hidden="true">🌷</div>
   <h1>FLOWTRACKER</h1>
-  <p class="sub">შესასვლელად ჩაწერეთ პაროლი</p>
+  <p class="sub">შესასვლელად ჩაწერეთ მომხმარებლის სახელი და პაროლი</p>
   <form class="card" id="f" method="post" action="/api/login" autocomplete="on">
-    <input type="text" name="username" value="florist" autocomplete="username" hidden>
-    <label for="pw">პაროლი</label>
+    <label for="un">მომხმარებლის სახელი</label>
+    <div class="pw"><input id="un" name="username" type="text" class="plain" value="owner" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required></div>
+    <label for="pw" class="l2">პაროლი</label>
     <div class="pw">
       <input id="pw" name="password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required autofocus>
       <button type="button" class="eye" id="eye" aria-label="პაროლის ჩვენება"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
@@ -73,21 +76,34 @@ button.go:disabled{opacity:.7;cursor:progress}
 <script>
 (() => {
   const f = document.getElementById('f'), pw = document.getElementById('pw'), err = document.getElementById('err'), go = document.getElementById('go');
-  const MSG = { bad: 'პაროლი არასწორია.', many: 'ძალიან ბევრი მცდელობა. სცადეთ 15 წუთში.' };
+  const MSG = { bad: 'მომხმარებლის სახელი ან პაროლი არასწორია.', many: 'ძალიან ბევრი მცდელობა. სცადეთ 15 წუთში.', off: 'ეს ანგარიში გათიშულია. მიმართეთ მფლობელს.' };
+  const un = document.getElementById('un'), KEY = 'ft:login', CACHE = 'ft:data:v1';
+  // ბოლოს გამოყენებული მომხმარებლის სახელი გახსოვდეს (პირველად — „owner“, რომ მფლობელის გადასვლა უპრობლემო იყოს)
+  try { const last = localStorage.getItem(KEY); if (last) un.value = last; } catch (e) {}
   const e = new URLSearchParams(location.search).get('e');
   if (MSG[e]) { err.textContent = MSG[e]; pw.classList.add('invalid'); }
   document.getElementById('eye').onclick = () => { pw.type = pw.type === 'password' ? 'text' : 'password'; pw.focus(); };
-  pw.addEventListener('input', () => { err.textContent = ''; pw.classList.remove('invalid'); });
+  [pw, un].forEach(i => i.addEventListener('input', () => { err.textContent = ''; pw.classList.remove('invalid'); un.classList.remove('invalid'); }));
   f.addEventListener('submit', async ev => {
     ev.preventDefault();
+    if (!un.value.trim()) { err.textContent = 'ჩაწერეთ მომხმარებლის სახელი.'; un.classList.add('invalid'); un.focus(); return; }
     if (!pw.value) { err.textContent = 'ჩაწერეთ პაროლი.'; pw.classList.add('invalid'); return; }
     go.disabled = true; go.textContent = 'მოწმდება…'; err.textContent = '';
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: pw.value }), credentials: 'same-origin' });
-      if (r.ok) { location.replace('/'); return; }
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: un.value.trim(), password: pw.value }), credentials: 'same-origin' });
+      if (r.ok) {
+        const d = await r.json().catch(() => ({}));
+        try {
+          if (d.user) localStorage.setItem(KEY, d.user.login);
+          // სხვა ადამიანის შენახული მონაცემები ამ მოწყობილობაზე არ უნდა გამოჩნდეს
+          const c = JSON.parse(localStorage.getItem(CACHE) || 'null');
+          if (c && (!d.user || !c.me || c.me.id !== d.user.id)) localStorage.removeItem(CACHE);
+        } catch (e) {}
+        location.replace('/'); return;
+      }
       const d = await r.json().catch(() => ({}));
       err.textContent = d.error || 'შესვლა ვერ მოხერხდა. სცადეთ თავიდან.';
-      pw.classList.add('invalid'); pw.select();
+      if (r.status === 401) { pw.classList.add('invalid'); pw.select(); }
     } catch {
       err.textContent = 'ინტერნეტთან კავშირი ვერ მოხერხდა. სცადეთ თავიდან.';
     }

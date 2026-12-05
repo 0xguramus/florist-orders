@@ -20,8 +20,8 @@ export const onRequestPut = handler(async ({ params, request, env }) => {
   if (!(b[0] === 0xff && b[1] === 0xd8)) throw new HttpError(415, 'მინიატურა JPEG უნდა იყოს.');
   const key = `t/${crypto.randomUUID()}.jpg`;
   await MEDIA.put(key, buf, { httpMetadata: { contentType: 'image/jpeg' } });
-  const upd = await env.DB.prepare(`UPDATE media SET thumb_key = ? WHERE id = ? RETURNING id, r2_key, thumb_key, filename, mime, size, kind, note, width, height, duration, created_at`).bind(key, id).first();
+  const upd = await env.DB.prepare(`UPDATE media SET thumb_key = ? WHERE id = ? RETURNING id, r2_key, thumb_key, filename, mime, size, kind, note, width, height, duration, created_at, created_by, updated_by`).bind(key, id).first();
   if (!upd) { await MEDIA.delete(key); throw new HttpError(404, 'ფაილი ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.'); }
   if (row.thumb_key) await MEDIA.delete(row.thumb_key).catch(() => {});
-  return json({ item: toItem(upd) });
+  return json({ item: toItem({ ...upd, created_by_name: row.created_by_name, updated_by_name: row.updated_by_name }) });
 });

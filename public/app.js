@@ -40,6 +40,31 @@ async function apiRaw(path, method, body) {
 
 /* ---------- მონაცემები ---------- */
 const db = { flowers: [], orders: [], writeoffs: [] };
+/* ---------- მომხმარებელი და უფლებები (სერვერი მაინც თვითონ ამოწმებს; აქ მხოლოდ ზედმეტი ღილაკები იმალება) ---------- */
+let ME = null;
+const ROLE_KA = { owner: 'მფლობელი', manager: 'მენეჯერი', florist: 'ფლორისტი', courier: 'კურიერი' };
+const SHOP_KA = { mono: 'Mono Flowers', friends: 'Friends Flower Shop', both: 'ორივე მაღაზია' };
+const ROLE_HINT = {
+  owner: 'ყველაფერი, თანამშრომლების მართვის ჩათვლით.',
+  manager: 'ყველაფერი, გარდა თანამშრომლების მართვისა.',
+  florist: 'ქმნის და არედაქტირებს შეკვეთებს, ჩამოწერებსა და ფაილებს; წაშლის მხოლოდ საკუთარ ჩანაწერებს.',
+  courier: 'მხოლოდ შეკვეთების ნახვა.',
+};
+const isRole = (...r) => !!ME && r.includes(ME.role);
+const can = {
+  get write() { return isRole('owner', 'manager', 'florist'); },          // შეკვეთების/ჩამოწერების/ფაილების შექმნა და რედაქტირება
+  get media() { return isRole('owner', 'manager', 'florist'); },
+  get writeoffs() { return isRole('owner', 'manager', 'florist'); },
+  get flowers() { return isRole('owner', 'manager'); },                    // ყვავილების გადარქმევა/წაშლა სიიდან
+  get users() { return isRole('owner'); },
+  // წაშლა: მფლობელი/მენეჯერი — ყველაფერი; ფლორისტი — მხოლოდ საკუთარი (cb = ავტორის id; ძველ ჩანაწერებზე null)
+  del: rec => isRole('owner', 'manager') || (isRole('florist') && rec.cb != null && rec.cb === ME.id),
+};
+// „ვინ დაამატა“ (და ვინ შეცვალა, თუ სხვამ)
+const whoLine = r => {
+  const a = r.cbn ? `დაამატა: ${esc(r.cbn)}` : '', b = r.ubn && r.ub !== r.cb ? `შეცვალა: ${esc(r.ubn)}` : '';
+  return a || b ? `<span class="who"><svg class="ic"><use href="#i-user"/></svg>${[a, b].filter(Boolean).join(' · ')}</span>` : '';
+};
 const sameId = (a, b) => String(a) === String(b);
 const flowerName = id => db.flowers.find(f => sameId(f.id, id))?.name;
 // ბოლო მონაცემები ამ მოწყობილობაზე ინახება: გვერდი მყისიერად იხსნება, განახლება ფონურად მოდის.
@@ -47,17 +72,17 @@ const flowerName = id => db.flowers.find(f => sameId(f.id, id))?.name;
 const CACHE_KEY = 'ft:data:v1';
 function saveCache() {
   if (!booted) return;
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), flowers: db.flowers, orders: db.orders, writeoffs: db.writeoffs })); } catch {}
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, orders: db.orders, writeoffs: db.writeoffs })); } catch {}
 }
 function loadCache() {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-    if (c && [c.flowers, c.orders, c.writeoffs].every(Array.isArray)) return c;
+    if (c && c.me?.id && [c.flowers, c.orders, c.writeoffs].every(Array.isArray)) return c;
   } catch {}
   return null;
 }
 function clearCache() { try { localStorage.removeItem(CACHE_KEY); } catch {} }
-function applyData(d) { db.flowers = d.flowers; db.orders = d.orders; db.writeoffs = d.writeoffs; }
+function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.orders = d.orders; db.writeoffs = d.writeoffs; }
 
 // ერთი მოთხოვნა (/api/bootstrap) ყველაფრისთვის; შედეგი მხოლოდ მაშინ ვრცელდება, თუ შუალედში ლოკალური ცვლილება არ მომხდარა
 let lastSync = 0, syncing = null;
@@ -67,7 +92,7 @@ function sync() {
     syncing = api('bootstrap').then(d => {
       if (seq !== mutSeq || inflight) return; // ძველი პასუხია — შემდეგ ჯერზე
       applyData(d); lastSync = Date.now(); saveCache();
-      refreshSelects(); renderCurrent();
+      applyRole(); refreshSelects(); renderCurrent();
     }).finally(() => { syncing = null; });
   }
   return syncing;
@@ -79,7 +104,7 @@ function maybeSync(maxAge = 30000) {
 }
 function renderCurrent() {
   const v = document.body.dataset.view;
-  if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter();
+  if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff();
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
@@ -137,6 +162,7 @@ const summaryRange = makeRange($('#range-summary'), { initial: 'today', onChange
 
 /* ---------- ნავიგაცია ---------- */
 function show(view) {
+  if ((view === 'staff' && !can.users) || (view === 'media' && !can.media) || (view === 'writeoff' && !can.writeoffs) || (view === 'summary' && !can.writeoffs)) view = 'orders';
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   document.body.dataset.view = view;
@@ -333,13 +359,15 @@ async function addFlower(name) {
   return flower;
 }
 function renderFlowerList() {
+  const manage = can.flowers; // გადარქმევა და წაშლა — მფლობელს/მენეჯერს; ფლორისტს მხოლოდ დამატება შეუძლია
   $('#flower-list').innerHTML = db.flowers.map(f => `
     <li data-id="${f.id}">
-      <input type="text" value="${esc(f.name)}" aria-label="ყვავილის სახელი">
-      <button type="button" class="rm" aria-label="წაშლა"><svg class="ic"><use href="#i-trash"/></svg></button>
+      <input type="text" value="${esc(f.name)}" aria-label="ყვავილის სახელი"${manage ? '' : ' readonly'}>
+      ${manage ? '<button type="button" class="rm" aria-label="წაშლა"><svg class="ic"><use href="#i-trash"/></svg></button>' : ''}
     </li>`).join('') || '<li class="meta">სია ცარიელია.</li>';
   $$('#flower-list li[data-id]').forEach(li => {
     const id = li.dataset.id;
+    if (!manage) return;
     $('input', li).addEventListener('change', async e => {
       const inp = e.target, name = inp.value.trim(), f = db.flowers.find(x => sameId(x.id, id));
       if (!f) return;
@@ -403,13 +431,14 @@ function renderOrders() {
       <div class="meta">
         <span><svg class="ic"><use href="#i-cal"/></svg>${fmtDate(o.date)}</span>
         <span class="stems">${stems} ღერო</span>
+        ${whoLine(o)}
       </div>
       <ul class="items">${o.items.map(i => `<li>${esc(i.name)}<b>${i.qty}</b></li>`).join('')}</ul>
       ${o.note ? `<div class="note"><svg class="ic"><use href="#i-note"/></svg><span>${esc(o.note)}</span></div>` : ''}
-      <div class="card-a">
-        <button class="btn ghost sm" data-edit="${o.id}"><svg class="ic"><use href="#i-edit"/></svg>რედაქტირება</button>
-        <button class="btn danger sm" data-del="${o.id}" aria-label="წაშლა"><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button>
-      </div>
+      ${can.write || can.del(o) ? `<div class="card-a">
+        ${can.write ? `<button class="btn ghost sm" data-edit="${o.id}"><svg class="ic"><use href="#i-edit"/></svg>რედაქტირება</button>` : ''}
+        ${can.del(o) ? `<button class="btn danger sm" data-del="${o.id}" aria-label="წაშლა"><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button>` : ''}
+      </div>` : ''}
     </article>`;
   }).join('');
   $$('[data-edit]').forEach(b => b.onclick = () => startEdit(b.dataset.edit));
@@ -487,12 +516,12 @@ function renderWriteOffs() {
         <div class="num"><span class="reason r-${esc(w.reason)}">${esc(REASONS[w.reason] || REASONS.other)}</span></div>
         <div class="price neg">−${stems} ღერო</div>
       </div>
-      <div class="meta"><span><svg class="ic"><use href="#i-cal"/></svg>${fmtDate(w.date)}</span></div>
+      <div class="meta"><span><svg class="ic"><use href="#i-cal"/></svg>${fmtDate(w.date)}</span>${whoLine(w)}</div>
       <ul class="items">${w.items.map(i => `<li>${esc(flowerName(i.flowerId) || i.name)}<b>${i.qty}</b></li>`).join('')}</ul>
       ${w.note ? `<div class="note"><svg class="ic"><use href="#i-note"/></svg><span>${esc(w.note)}</span></div>` : ''}
-      <div class="card-a">
+      ${can.del(w) ? `<div class="card-a">
         <button class="btn danger sm" data-wdel="${w.id}"><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button>
-      </div>
+      </div>` : ''}
     </article>`;
   }).join('');
   $$('[data-wdel]').forEach(b => b.onclick = async () => {
@@ -826,7 +855,8 @@ function vRender(fresh = true, dir = 0) {
   vEl.classList.toggle('is-video', it.kind === 'video');
   $('#v-count').textContent = `${V.idx + 1} / ${Math.max(vTotal(), MEDIA.items.length)}`;
   const d = new Date(it.at);
-  $('#v-meta').textContent = [it.name, `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`, fmtSize(it.size), it.w && it.h ? `${it.w}×${it.h}` : ''].filter(Boolean).join(' · ');
+  $('#v-meta').textContent = [it.name, `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`, fmtSize(it.size), it.w && it.h ? `${it.w}×${it.h}` : '', it.cbn ? `დაამატა: ${it.cbn}` : ''].filter(Boolean).join(' · ');
+  $('#v-del').hidden = !can.del(it);
   const dl = $('#v-dl'); dl.href = fileUrl(it, true); dl.setAttribute('download', it.name);
   $('#v-prev').hidden = V.idx <= 0;
   $('#v-next').hidden = V.idx >= MEDIA.items.length - 1 && MEDIA.next == null;
@@ -922,12 +952,170 @@ $('#v-del').onclick = async () => {
 };
 
 /* ---------- გასვლა ---------- */
-$('#btn-logout').onclick = async () => {
+async function doLogout() {
   if (!confirm('გამოხვიდეთ ანგარიშიდან?')) return;
   clearCache();
   try { await fetch('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', credentials: 'same-origin' }); } catch {}
   location.replace('/login');
+}
+$('#btn-logout').onclick = doLogout;
+
+/* ---------- ანგარიში: სათაური, როლები, პაროლის შეცვლა ---------- */
+const initial = n => [...String(n || '?').trim()][0]?.toUpperCase() || '?';
+function applyRole() {
+  if (!ME) return;
+  const meta = `${ROLE_KA[ME.role] || ME.role} · ${SHOP_KA[ME.shop] || ''}`;
+  const rk = ROLE_KA[ME.role] || ME.role;
+  $('#who-name').textContent = ME.name; $('#who-role').textContent = ME.name === rk ? '' : ` · ${rk}`; // „მფლობელი · მფლობელი“ არ გამოჩნდეს
+  $('#who-av').textContent = initial(ME.name);
+  $('#acct-av').textContent = initial(ME.name); $('#acct-name').textContent = ME.name; $('#acct-meta').textContent = ME.name === rk ? (SHOP_KA[ME.shop] || '') : meta;
+  $('#btn-account').title = `${ME.name} · ${meta}`;
+  $('#btn-staff').hidden = !can.users; $('#btn-acct-staff').hidden = !can.users;
+  // ჩანართები: კურიერს მხოლოდ შეკვეთები (ნახვა)
+  $$('.tab').forEach(t => { t.hidden = (t.dataset.view === 'media' && !can.media) || ((t.dataset.view === 'writeoff' || t.dataset.view === 'summary') && !can.writeoffs); });
+  $('.tabbar').hidden = $$('.tab:not([hidden])').length < 2;
+  $('#order-form').hidden = !can.write;
+  const cur = document.body.dataset.view;
+  if ((cur === 'staff' && !can.users) || (cur === 'media' && !can.media) || ((cur === 'writeoff' || cur === 'summary') && !can.writeoffs)) show('orders');
+}
+const dlgClose = d => d.close();
+document.addEventListener('click', e => { const b = e.target.closest('[data-close]'); if (b) dlgClose(b.closest('dialog')); });
+// ფონზე დაჭერით დახურვა
+$$('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
+$('#btn-account').onclick = () => $('#dlg-account').showModal();
+$('#btn-acct-logout').onclick = () => { $('#dlg-account').close(); doLogout(); };
+$('#btn-staff').onclick = () => show('staff');
+$('#btn-acct-staff').onclick = () => { $('#dlg-account').close(); show('staff'); };
+$('#staff-back').onclick = () => show('orders');
+
+// ადვილად წასაკითხი შემთხვევითი პაროლი (გამოსარიცხია ერთმანეთს მსგავსი სიმბოლოები)
+function genPassword(n = 10) {
+  const A = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = new Uint32Array(n); crypto.getRandomValues(r);
+  return [...r].map(x => A[x % A.length]).join('');
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-gen]'); if (b) { const i = $('#' + b.dataset.gen); i.value = genPassword(); i.dispatchEvent(new Event('input')); } });
+const setBusy = (btn, on, label) => { btn.disabled = on; if (label) btn.textContent = on ? 'ინახება…' : label; };
+
+$('#btn-chpw').onclick = () => {
+  $('#dlg-account').close();
+  $('#chpw-form').reset(); $('#chpw-err').textContent = ''; $('#chpw-user').value = ME.login;
+  $('#dlg-chpw').showModal();
 };
+$('#chpw-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = $('#chpw-err'), cur = $('#chpw-cur').value, n1 = $('#chpw-new').value, n2 = $('#chpw-new2').value, btn = $('#chpw-save');
+  err.textContent = '';
+  if (!cur) { err.textContent = 'ჩაწერეთ მიმდინარე პაროლი.'; return; }
+  if (n1.length < 8) { err.textContent = 'ახალი პაროლი მინიმუმ 8 სიმბოლოსგან უნდა შედგებოდეს.'; return; }
+  if (n1 !== n2) { err.textContent = 'ახალი პაროლები ერთმანეთს არ ემთხვევა.'; return; }
+  setBusy(btn, true, 'შენახვა');
+  try {
+    await api('me/password', { method: 'POST', body: { current: cur, next: n1 } });
+    $('#dlg-chpw').close(); toast('პაროლი შეიცვალა.');
+  } catch (ex) { err.textContent = ex.message; }
+  setBusy(btn, false, 'შენახვა');
+});
+
+/* ---------- თანამშრომლები (მხოლოდ მფლობელი) ---------- */
+const STAFF = { users: null, loading: false };
+async function loadStaff() {
+  if (STAFF.loading) return;
+  STAFF.loading = true;
+  try { STAFF.users = (await apiRaw('users', 'GET')).users; }
+  catch (e) { STAFF.users = STAFF.users || []; toast(e.message); }
+  STAFF.loading = false;
+  renderStaff(true);
+}
+function renderStaff(fromLoad) {
+  const box = $('#staff-list');
+  if (!STAFF.users) { box.innerHTML = empty('⏳', 'იტვირთება…'); if (!fromLoad) loadStaff(); return; }
+  if (!fromLoad && !STAFF.loading) loadStaff(); // ყოველ გახსნაზე ფონური განახლება
+  box.innerHTML = STAFF.users.map(u => `
+    <article class="card user${u.active ? '' : ' off'}" data-id="${u.id}">
+      <div class="card-h">
+        <div class="num">${esc(u.name)}</div>
+        <span class="role r-${esc(u.role)}">${esc(ROLE_KA[u.role] || u.role)}</span>
+      </div>
+      <div class="meta">
+        <span><svg class="ic"><use href="#i-user"/></svg>${esc(u.login)}</span>
+        <span>${esc(SHOP_KA[u.shop] || u.shop)}</span>
+        ${u.id === ME.id ? '<span class="badge you">ეს თქვენ ხართ</span>' : ''}${u.active ? '' : '<span class="badge off">გათიშულია</span>'}
+      </div>
+      <div class="card-a">
+        <button class="btn ghost sm" data-uedit="${u.id}"><svg class="ic"><use href="#i-edit"/></svg>რედაქტირება</button>
+        ${u.id === ME.id ? '' : `<button class="btn ghost sm" data-ureset="${u.id}"><svg class="ic"><use href="#i-key"/></svg>პაროლი</button>
+        <button class="btn ${u.active ? 'danger' : 'ghost'} sm" data-utoggle="${u.id}">${u.active ? 'გათიშვა' : 'გააქტიურება'}</button>`}
+      </div>
+    </article>`).join('') || empty('👥', 'თანამშრომლები ჯერ არ არის.');
+}
+const staffById = id => STAFF.users?.find(u => sameId(u.id, id));
+const upsertStaff = u => { const i = STAFF.users.findIndex(x => x.id === u.id); if (i >= 0) STAFF.users[i] = u; else STAFF.users.push(u); };
+const roleHint = () => { $('#u-role-hint').textContent = ROLE_HINT[$('#u-role').value] || ''; };
+$('#u-role').addEventListener('change', roleHint);
+let editingUser = null;
+function openUserDialog(u) {
+  editingUser = u || null;
+  $('#user-form').reset(); $('#user-err').textContent = '';
+  $('#user-title').textContent = u ? 'თანამშრომლის რედაქტირება' : 'თანამშრომლის დამატება';
+  $('#u-pw-wrap').hidden = !!u;
+  if (u) { $('#u-name').value = u.name; $('#u-login').value = u.login; $('#u-role').value = u.role; $('#u-shop').value = u.shop; }
+  $('#u-role').disabled = !!u && u.id === ME.id;     // საკუთარ როლს ვერ შეიცვლით
+  roleHint();
+  $('#dlg-user').showModal();
+}
+$('#btn-user-add').onclick = () => openUserDialog(null);
+$('#user-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = $('#user-err'), btn = $('#user-save'), name = $('#u-name').value.trim(), login = $('#u-login').value.trim().toLowerCase();
+  err.textContent = '';
+  if (!name) { err.textContent = 'ჩაწერეთ თანამშრომლის სახელი.'; return; }
+  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(login)) { err.textContent = 'მომხმარებლის სახელი 3–32 სიმბოლოსგან უნდა შედგებოდეს: ლათინური ასოები, ციფრები, წერტილი, ტირე ან ქვედა ტირე.'; return; }
+  const body = { name, login, role: $('#u-role').value, shop: $('#u-shop').value };
+  if (!editingUser) {
+    body.password = $('#u-pw').value;
+    if (body.password.length < 8) { err.textContent = 'პაროლი მინიმუმ 8 სიმბოლოსგან უნდა შედგებოდეს.'; return; }
+  }
+  setBusy(btn, true, 'შენახვა');
+  try {
+    const { user } = editingUser ? await api(`users/${editingUser.id}`, { method: 'PUT', body }) : await api('users', { method: 'POST', body });
+    upsertStaff(user);
+    if (sameId(user.id, ME.id)) { ME = { ...ME, name: user.name, shop: user.shop, login: user.login }; applyRole(); saveCache(); }
+    $('#dlg-user').close(); renderStaff(true);
+    toast(editingUser ? 'ცვლილებები შენახულია.' : `თანამშრომელი „${user.name}“ დაემატა.`);
+  } catch (ex) { err.textContent = ex.message; }
+  setBusy(btn, false, 'შენახვა');
+});
+let resetFor = null;
+$('#reset-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = $('#reset-err'), btn = $('#reset-save'), pw = $('#r-pw').value;
+  err.textContent = '';
+  if (pw.length < 8) { err.textContent = 'პაროლი მინიმუმ 8 სიმბოლოსგან უნდა შედგებოდეს.'; return; }
+  setBusy(btn, true, 'შენახვა');
+  try {
+    await api(`users/${resetFor.id}`, { method: 'PUT', body: { password: pw } });
+    $('#dlg-reset').close(); toast(`„${resetFor.name}“ ახალი პაროლით შევა. ძველი სესიები დასრულდა.`);
+  } catch (ex) { err.textContent = ex.message; }
+  setBusy(btn, false, 'შენახვა');
+});
+$('#staff-list').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.uedit) { const u = staffById(b.dataset.uedit); if (u) openUserDialog(u); }
+  else if (b.dataset.ureset) {
+    resetFor = staffById(b.dataset.ureset); if (!resetFor) return;
+    $('#reset-form').reset(); $('#reset-err').textContent = ''; $('#reset-title').textContent = `პაროლის განახლება: ${resetFor.name}`;
+    $('#dlg-reset').showModal();
+  } else if (b.dataset.utoggle) {
+    const u = staffById(b.dataset.utoggle); if (!u) return;
+    const off = u.active;
+    if (off && !confirm(`გაითიშოს „${u.name}“? ის ვეღარ შევა, ღია სესიები კი მაშინვე დასრულდება.`)) return;
+    b.disabled = true;
+    try {
+      const { user } = await api(`users/${u.id}`, { method: 'PUT', body: { active: !off } });
+      upsertStaff(user); renderStaff(true); toast(off ? `„${u.name}“ გაითიშა.` : `„${u.name}“ გააქტიურდა.`);
+    } catch (ex) { b.disabled = false; toast(ex.message); }
+  }
+});
 
 /* ---------- ჩატვირთვა ---------- */
 { const d = new Date(), DAYS = ['კვირა', 'ორშაბათი', 'სამშაბათი', 'ოთხშაბათი', 'ხუთშაბათი', 'პარასკევი', 'შაბათი'];
@@ -936,7 +1124,7 @@ document.body.dataset.view = 'orders';
 
 let booted = false;
 function startUI() {
-  resetForm(); resetWoForm(); renderOrders();
+  applyRole(); resetForm(); resetWoForm(); renderOrders();
   booted = true;
   // ჩატვირთვის ეკრანი DOM-იდან ამოვიღოთ, რომ „იტვირთება…“ აღარსად გამოჩნდეს
   $('#boot')?.remove();

@@ -63,3 +63,20 @@ CREATE INDEX IF NOT EXISTS idx_login_failures ON login_failures(ip, ts);
 -- v5: საცავი (ფოტო/ვიდეო); ფაილები R2-შია (MEDIA), აქ მხოლოდ მეტამონაცემები
 CREATE TABLE IF NOT EXISTS media (id INTEGER PRIMARY KEY AUTOINCREMENT, r2_key TEXT NOT NULL UNIQUE, thumb_key TEXT, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL CHECK (kind IN ('photo','video')), note TEXT NOT NULL DEFAULT '', width INTEGER, height INTEGER, duration REAL, created_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE INDEX IF NOT EXISTS idx_media_kind ON media(kind, id);
+
+-- v6: staff accounts. login is stored lowercase; session_ver is bumped on deactivation / password change (invalidates sessions).
+CREATE TABLE IF NOT EXISTS users (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT    NOT NULL,
+  login       TEXT    NOT NULL UNIQUE,
+  pw_hash     TEXT    NOT NULL,                    -- pbkdf2-sha256$<iterations>$<salt>$<hash>
+  role        TEXT    NOT NULL CHECK (role IN ('owner','manager','florist','courier')),
+  shop        TEXT    NOT NULL DEFAULT 'both' CHECK (shop IN ('mono','friends','both')),
+  active      INTEGER NOT NULL DEFAULT 1,
+  session_ver INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+  updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+-- v6: attribution (nullable; old rows stay NULL). Added by the app via ALTER TABLE ... ADD COLUMN:
+--   orders.created_by / orders.updated_by, write_offs.created_by / write_offs.updated_by,
+--   media.created_by / media.updated_by   (INTEGER REFERENCES users(id))

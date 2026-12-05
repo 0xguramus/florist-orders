@@ -1,16 +1,16 @@
 # FLOWTRACKER (florist-orders)
 
-Password-protected order log for the flower shop. Cloudflare Pages + Pages Functions + D1.
+Order log for the flower shop with staff accounts and roles. Cloudflare Pages + Pages Functions + D1 (+ R2 for the media storage).
 
 - `public/` — static site (output directory)
-- `functions/_middleware.js` — protects everything except `/login`, `/fonts/*`, `/api/login`, `/api/logout`
-- `functions/api/` — `orders` (GET, POST, PUT/DELETE `/:id`), `flowers` (GET, POST, PUT/DELETE `/:id`), `writeoffs` (ჩამოწერა: GET, POST, GET/PUT/DELETE `/:id`), `bootstrap` (GET: flowers + orders + write-offs in one D1 batch), `login`, `logout`, `media` (საცავი: list, upload, `multipart/*` for large files, `/:id/file` with Range, `/:id/thumb`, PATCH note, DELETE)
+- `functions/_middleware.js` — protects everything except `/login`, `/fonts/*`, `/api/login`, `/api/logout`; checks the session against the DB (user exists, active, session version) and enforces role permissions (`functions/_lib/perm.js`) on every `/api` call
+- `functions/api/` — `orders` (GET, POST, PUT/DELETE `/:id`), `flowers` (GET, POST, PUT/DELETE `/:id`), `writeoffs` (ჩამოწერა: GET, POST, GET/PUT/DELETE `/:id`), `bootstrap` (GET: flowers + orders + write-offs in one D1 batch), `login`, `logout`, `me` (GET current user, POST `me/password`), `users` (owner only: GET, POST, PUT/DELETE `/:id`), `media` (საცავი: list, upload, `multipart/*` for large files, `/:id/file` with Range, `/:id/thumb`, PATCH note, DELETE)
 - `schema.sql` — reference schema; tables are created automatically on the first request
 
 ## Cloudflare Pages settings
 - Framework preset: None · Build command: *(empty)* · Build output directory: `public` · Root directory: *(empty)*
 - Bindings: D1 database → variable name `DB`; R2 bucket `florist-orders-media` → variable name `MEDIA` (production and preview)
-- Variables (secret): `APP_PASSWORD`, `SESSION_SECRET` (32+ random bytes)
+- Variables (secret): `SESSION_SECRET` (32+ random bytes) and `APP_PASSWORD` (only the *initial* owner password: read once by the v6 migration, never used for login afterwards; the owner can change their password in the app)
 - Compatibility date: 2025-10-01 or later
 
 ## Local dev
@@ -23,3 +23,28 @@ npx wrangler pages dev public --d1 DB=florist-local --binding APP_PASSWORD=test 
 - Saves, edits and deletes update the UI in place (deletes are optimistic and roll back on error). Tab switches render from memory; a background sync runs at most every 30 s (and on returning to the app after 10 s).
 - `app.js` / `style.css` are requested with `?v=N` and served `immutable` for a year, like the fonts, so **bump `v` in index.html and login.html on every frontend change**. They contain no data and are public so the login page can prefetch them. All data stays behind `/api` auth.
 - Schema migration runs once per isolate and only when `meta.schema_version` differs from `SCHEMA_VERSION` in `functions/_lib/db.js` (bump it when the schema changes).
+
+## Staff accounts and roles (phase 1 of the team workspace)
+- **Users table** (`users`, schema v6): `id, name, login (unique, lowercase), pw_hash, role, shop, active, session_ver, created_at, updated_at`. `role` = `owner | manager | florist | courier`; `shop` = `mono` (Mono Flowers) `| friends` (Friends Flower Shop) `| both`. Later phases (status board, tasks, checklists, shifts, dashboard) attach to `users.id`. `shop` is currently informational: orders are not yet split by shop.
+- **Passwords**: PBKDF2-HMAC-SHA256, 100 000 iterations (the most Workers' WebCrypto allows), random 16-byte salt per user, stored as `pbkdf2-sha256$<iter>$<salt>$<hash>` (iterations live in the string, so they can be raised later). Minimum 8 characters.
+- **Sessions**: cookie `__Host-fo_session` = `v2.<userId>.<sessionVer>.<expiry>.<HMAC>` (30 days). On every request the middleware loads the user: if the user is gone/deactivated or `session_ver` differs, the session is dead (401). `session_ver` is bumped on deactivation, on a password reset by the owner and on the user's own password change (the changing device gets a fresh cookie). Old pre-v6 cookies are not accepted: everyone signs in once more.
+- **Owner account**: created by the migration with name **მფლობელი**, username **`owner`**, password = the APP_PASSWORD that was active at migration time. Login transition: the login page prefills `owner` (then remembers the last username); while the owner is the ONLY account an empty username also maps to the owner; the old hidden username `florist` (what iPhone/Chrome saved) always maps to the owner and is reserved (nobody else can get it).
+- **Rate limiting**: failed logins are recorded per IP (10 per 15 min) and per username (30 per 15 min) in `login_failures`; the own-password-change form uses the same per-user limit. Unknown usernames cost the same CPU as known ones.
+- **Attribution**: `orders`, `write_offs`, `media` have nullable `created_by` / `updated_by` (user ids). Old rows stay NULL (shown blank); the API returns `cb/cbn/ub/ubn` (id and name) and the UI shows „დაამატა: …“ (and „შეცვალა: …“ when someone else edited).
+
+### Permissions matrix (enforced server-side in `functions/_lib/perm.js`; deny by default)
+| Action | owner | manager | florist | courier |
+|---|---|---|---|---|
+| View orders, flower list | ✓ | ✓ | ✓ | ✓ (read-only) |
+| View write-offs, summary, media | ✓ | ✓ | ✓ | ✗ |
+| Create / edit orders, write-offs; upload / edit media notes | ✓ | ✓ | ✓ | ✗ |
+| Delete orders, write-offs, media | any | any | only own (never old rows with created_by NULL) | ✗ |
+| Add a flower to the list | ✓ | ✓ | ✓ | ✗ |
+| Rename / remove flowers | ✓ | ✓ | ✗ | ✗ |
+| Manage users (add, edit, deactivate, reset password, delete unused) | ✓ | ✗ | ✗ | ✗ |
+| Change own password | ✓ | ✓ | ✓ | ✓ |
+
+Managers cannot manage users at all (simplest rule: only the owner creates accounts). Safeguards: nobody can deactivate, demote or delete themselves, the last active owner cannot be removed, a user who ever created or edited a record can only be deactivated (not deleted) so history keeps the name.
+
+### Recovery
+If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a new password; set it with `wrangler d1 execute florist-orders --remote --command "UPDATE users SET pw_hash='…', session_ver=session_ver+1, active=1 WHERE login='owner'"`.

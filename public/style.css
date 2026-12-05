@@ -306,3 +306,44 @@ body.v-open{overflow:hidden}
 /* ვიდეოს კონტროლებს ქვედა პანელი არ უნდა ფარავდეს */
 .viewer.is-video .v-stage{inset:0 0 120px 0}
 #toast{z-index:60}
+
+/* ---------- თანამშრომლები, ანგარიში, ავტორი (phase 1) ---------- */
+.who-line{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who-line b{font-weight:600;color:var(--tx)}
+.who-btn{flex:none;border:0;background:none;padding:0;border-radius:50%;display:grid;place-items:center}
+.avatar{width:40px;height:40px;border-radius:50%;background:var(--ac);color:var(--ac-tx);display:grid;place-items:center;font-weight:700;font-size:16px;flex:none;box-shadow:var(--sh)}
+.avatar.lg{width:52px;height:52px;font-size:21px}
+.who-btn:active .avatar{transform:scale(.94)}
+.brand{gap:10px}
+.acct{display:flex;align-items:center;gap:14px;background:var(--field);border-radius:var(--r-sm);padding:12px 14px;margin-bottom:12px}
+.acct div{min-width:0}
+.acct b{display:block;font-size:17px;font-weight:700;overflow:hidden;text-overflow:ellipsis}
+.acct small{display:block;font-size:13px;color:var(--mu)}
+.dlg>.btn.full{margin-top:8px}
+.dlg>.btn.danger{background:var(--red-2)}
+.dlg label{margin-bottom:12px}
+.dlg .grid2 label{margin-bottom:0}
+.dlg .actions{margin-top:14px}
+.dlg .actions .btn{min-height:50px}
+.dlg .btn.full[type=submit]{margin-top:6px}
+.hint{display:block;font-size:12.5px;color:var(--mu);margin:6px 2px 0;line-height:1.45;font-weight:400}
+label>.hint{margin:6px 0 0}
+.dlg>.hint,.dlg form>.hint{margin:0 2px 12px}
+.role-hint{margin:10px 2px 14px;min-height:36px}
+.dlg .err{margin:2px 2px 10px}
+.pw-row{display:flex;gap:8px;align-items:center;margin-top:6px}
+.pw-row input{margin:0;flex:1;min-width:0;font-variant-numeric:tabular-nums}
+.pw-row .btn{flex:none;min-height:48px;padding:0 14px}
+.btn.sm.ghost{background:var(--field)}
+.back{margin:6px 0 10px!important;padding:8px 10px!important}
+.staff-list{margin-top:14px}
+.user.off{opacity:.72}
+.role{font-size:12.5px;font-weight:600;border-radius:999px;padding:4px 12px;background:var(--ac-2);color:var(--ac);white-space:nowrap}
+.role.r-manager{background:var(--warn-bg);color:var(--warn-tx)}
+.role.r-courier{background:var(--field);color:var(--mu)}
+.role.r-owner{background:var(--ac);color:var(--ac-tx)}
+.badge.you{background:var(--ac-2);color:var(--ac)}
+.badge.off{background:var(--red-2);color:var(--red)}
+.meta .who{color:var(--mu)}
+.who .ic{width:14px;height:14px}
+@media(max-width:360px){.brand{gap:8px}.avatar,.logout{width:36px;height:36px}}

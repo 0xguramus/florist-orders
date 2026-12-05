@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=14">
-<script src="/app.js?v=14" defer></script>
-<script src="/install.js?v=14" defer></script>
+<link rel="stylesheet" href="/style.css?v=15">
+<script src="/app.js?v=15" defer></script>
+<script src="/install.js?v=15" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -47,6 +47,9 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/></symbol>
   <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.6-3.6 3.4-5.6 7-5.6s6.4 2 7 5.6"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.5-3.3 3-5 6-5s5.5 1.7 6 5"/><path d="M15.6 5.6a3.2 3.2 0 0 1 0 5.8M17.5 14.7c2 .5 3.2 2 3.5 4.8"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2"/></symbol>
   <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol>
 </svg>
 
@@ -56,7 +59,10 @@
     <div>
       <h1>FLOWTRACKER</h1>
       <p class="sub" id="today-line">ყვავილების მაღაზია</p>
+      <p class="sub who-line" id="who-line"><b id="who-name"></b><span id="who-role"></span></p>
     </div>
+    <button class="icon-btn logout" id="btn-staff" aria-label="თანამშრომლები" title="თანამშრომლები" hidden><svg class="ic"><use href="#i-users"/></svg></button>
+    <button class="who-btn" id="btn-account" aria-label="ანგარიში" title="ანგარიში"><span class="avatar" id="who-av" aria-hidden="true"></span></button>
     <button class="icon-btn logout" id="btn-logout" aria-label="გასვლა" title="გასვლა"><svg class="ic"><use href="#i-logout"/></svg></button>
   </div>
 </header>
@@ -186,6 +192,15 @@
     <div id="media-empty" class="card muted-card" hidden></div>
   </section>
 
+  <!-- თანამშრომლები (მხოლოდ მფლობელი) -->
+  <section id="view-staff" class="view">
+    <button type="button" class="link back" id="staff-back"><svg class="ic"><use href="#i-chev-l"/></svg>უკან</button>
+    <h2>თანამშრომლები</h2>
+    <p class="lead">ვის რა უფლება აქვს აპში. გათიშული თანამშრომელი ვეღარ შევა და მისი ღია სესიები მაშინვე წყდება.</p>
+    <button type="button" class="btn primary full" id="btn-user-add"><svg class="ic"><use href="#i-plus"/></svg>თანამშრომლის დამატება</button>
+    <div id="staff-list" class="staff-list"></div>
+  </section>
+
   <footer class="foot">მონაცემები დაცულ საერთო ბაზაში ინახება.</footer>
 </main>
 
@@ -209,6 +224,100 @@
       <button type="button" class="btn primary" id="btn-new-flower"><svg class="ic"><use href="#i-plus"/></svg>დამატება</button>
     </div>
     <button class="btn ghost full" value="close">დახურვა</button>
+  </form>
+</dialog>
+
+<!-- ანგარიში -->
+<dialog id="dlg-account">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h3>ანგარიში</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="acct">
+      <span class="avatar lg" id="acct-av" aria-hidden="true"></span>
+      <div><b id="acct-name"></b><small id="acct-meta"></small></div>
+    </div>
+    <button type="button" class="btn ghost full" id="btn-chpw"><svg class="ic"><use href="#i-key"/></svg>პაროლის შეცვლა</button>
+    <button type="button" class="btn ghost full" id="btn-acct-staff" hidden><svg class="ic"><use href="#i-users"/></svg>თანამშრომლები</button>
+    <button type="button" class="btn danger full" id="btn-acct-logout"><svg class="ic"><use href="#i-logout"/></svg>გასვლა</button>
+  </div>
+</dialog>
+
+<!-- პაროლის შეცვლა (საკუთარი) -->
+<dialog id="dlg-chpw">
+  <form class="dlg" id="chpw-form" autocomplete="on" novalidate>
+    <div class="dlg-h">
+      <h3>პაროლის შეცვლა</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <input type="text" id="chpw-user" autocomplete="username" hidden>
+    <label>მიმდინარე პაროლი<input id="chpw-cur" type="password" autocomplete="current-password" autocapitalize="off" required></label>
+    <label>ახალი პაროლი<input id="chpw-new" type="password" autocomplete="new-password" autocapitalize="off" required></label>
+    <label>ახალი პაროლი ხელახლა<input id="chpw-new2" type="password" autocomplete="new-password" autocapitalize="off" required></label>
+    <p class="hint">მინიმუმ 8 სიმბოლო. შეცვლის შემდეგ სხვა მოწყობილობებზე ხელახლა შესვლა დაგჭირდებათ.</p>
+    <small class="err" id="chpw-err"></small>
+    <button type="submit" class="btn primary full" id="chpw-save">შენახვა</button>
+  </form>
+</dialog>
+
+<!-- თანამშრომლის დამატება / რედაქტირება -->
+<dialog id="dlg-user">
+  <form class="dlg" id="user-form" autocomplete="off" novalidate>
+    <div class="dlg-h">
+      <h3 id="user-title">თანამშრომლის დამატება</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <label>სახელი<input id="u-name" type="text" maxlength="60" placeholder="მაგ., ნინო" required></label>
+    <label>მომხმარებლის სახელი
+      <input id="u-login" type="text" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="მაგ., nino" required>
+      <small class="hint">ლათინური ასოები, ციფრები, წერტილი, ტირე ან ქვედა ტირე.</small>
+    </label>
+    <div class="grid2">
+      <label>როლი
+        <select id="u-role">
+          <option value="florist">ფლორისტი</option>
+          <option value="courier">კურიერი</option>
+          <option value="manager">მენეჯერი</option>
+          <option value="owner">მფლობელი</option>
+        </select>
+      </label>
+      <label>მაღაზია
+        <select id="u-shop">
+          <option value="mono">Mono Flowers</option>
+          <option value="friends">Friends Flower Shop</option>
+          <option value="both">ორივე მაღაზია</option>
+        </select>
+      </label>
+    </div>
+    <p class="hint role-hint" id="u-role-hint"></p>
+    <label id="u-pw-wrap">პაროლი
+      <span class="pw-row"><input id="u-pw" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="მინიმუმ 8 სიმბოლო"><button type="button" class="btn ghost sm" data-gen="u-pw">შექმნა</button></span>
+    </label>
+    <small class="err" id="user-err"></small>
+    <div class="actions">
+      <button type="button" class="btn ghost" data-close>გაუქმება</button>
+      <button type="submit" class="btn primary full" id="user-save">შენახვა</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- თანამშრომლის პაროლის განახლება -->
+<dialog id="dlg-reset">
+  <form class="dlg" id="reset-form" autocomplete="off" novalidate>
+    <div class="dlg-h">
+      <h3 id="reset-title">პაროლის განახლება</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <label>ახალი პაროლი
+      <span class="pw-row"><input id="r-pw" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="მინიმუმ 8 სიმბოლო"><button type="button" class="btn ghost sm" data-gen="r-pw">შექმნა</button></span>
+    </label>
+    <p class="hint">შენახვის შემდეგ ამ თანამშრომლის ყველა ღია სესია დასრულდება და ახალი პაროლით მოუწევს შესვლა. პაროლი ახლავე გადაეცით.</p>
+    <small class="err" id="reset-err"></small>
+    <div class="actions">
+      <button type="button" class="btn ghost" data-close>გაუქმება</button>
+      <button type="submit" class="btn primary full" id="reset-save">შენახვა</button>
+    </div>
   </form>
 </dialog>
 

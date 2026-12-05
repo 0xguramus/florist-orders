@@ -1,4 +1,5 @@
 // Shared helpers: schema bootstrap, JSON responses, order loading.
+import { hashPassword } from './auth.js';
 export const DEFAULT_FLOWERS = ['ვარდი წითელი', 'ვარდი თეთრი', 'ტულიფანი', 'ქრიზანთემა', 'ევკალიფტი', 'გიპსოფილა', 'ლისიანთუსი'];
 
 const SCHEMA = [
@@ -19,10 +20,34 @@ const SCHEMA = [
   // v5: საცავი (ფოტო/ვიდეო). ფაილები R2-შია (binding MEDIA), აქ მხოლოდ მეტამონაცემებია.
   `CREATE TABLE IF NOT EXISTS media (id INTEGER PRIMARY KEY AUTOINCREMENT, r2_key TEXT NOT NULL UNIQUE, thumb_key TEXT, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL CHECK (kind IN ('photo','video')), note TEXT NOT NULL DEFAULT '', width INTEGER, height INTEGER, duration REAL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE INDEX IF NOT EXISTS idx_media_kind ON media(kind, id)`,
+  // v6: თანამშრომლების ანგარიშები. login ყოველთვის პატარა ასოებითაა; session_ver იზრდება დეაქტივაციისა და პაროლის შეცვლისას (ძველი სესიები წყდება).
+  // shop: 'mono' (Mono Flowers) | 'friends' (Friends Flower Shop) | 'both'. შემდგომი ეტაპები (დაფა, დავალებები, ცვლები) users.id-ზე იქნება მიბმული.
+  `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, login TEXT NOT NULL UNIQUE, pw_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner','manager','florist','courier')), shop TEXT NOT NULL DEFAULT 'both' CHECK (shop IN ('mono','friends','both')), active INTEGER NOT NULL DEFAULT 1, session_ver INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 
+// v6: ავტორის მიბმა (nullable: ძველი ჩანაწერები NULL-ად რჩება). ALTER ADD COLUMN განმეორებადი არ არის, ამიტომ სვეტის არსებობას ვამოწმებთ.
+const ATTRIBUTION = [['orders', 'created_by'], ['orders', 'updated_by'], ['write_offs', 'created_by'], ['write_offs', 'updated_by'], ['media', 'created_by'], ['media', 'updated_by']];
+async function addAttributionColumns(db) {
+  for (const [table, col] of ATTRIBUTION) {
+    const has = await db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).bind(col).first();
+    if (has) continue;
+    try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} INTEGER REFERENCES users(id)`).run(); }
+    catch (e) { if (!/duplicate column/i.test(String(e?.message || e?.cause?.message || e))) throw e; } // მეორე isolate-მა უკვე დაამატა
+  }
+}
+
+// v6: პირველი (და ერთადერთი) მფლობელის ანგარიში მიმდინარე APP_PASSWORD-ით, რომ არავინ დარჩეს გარეთ. მხოლოდ ცარიელ users ცხრილში.
+export const OWNER_LOGIN = 'owner', OWNER_NAME = 'მფლობელი';
+async function seedOwner(db, env) {
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM users').first('n');
+  if (n > 0) return;
+  if (!env.APP_PASSWORD) throw new HttpError(503, 'საიტი ჯერ არ არის კონფიგურირებული (APP_PASSWORD).');
+  const hash = await hashPassword(env.APP_PASSWORD);
+  await db.prepare(`INSERT INTO users (name, login, pw_hash, role, shop) SELECT ?, ?, ?, 'owner', 'both' WHERE NOT EXISTS (SELECT 1 FROM users)`).bind(OWNER_NAME, OWNER_LOGIN, hash).run();
+}
+
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '5';
+export const SCHEMA_VERSION = '6';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {
@@ -35,6 +60,8 @@ export function ensureSchema(env) {
       await migrateOrdersNumberNullable(db);
       // Idempotent: CREATE ... IF NOT EXISTS never drops data.
       await db.batch(SCHEMA.map(s => db.prepare(s)));
+      await addAttributionColumns(db);
+      await seedOwner(db, env);
       // Seed the default flower list exactly once (an emptied list stays empty).
       const r = await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('flowers_seeded', datetime('now'))`).run();
       if (r.meta.changes) {
@@ -75,6 +102,12 @@ export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+export const forbidden = (msg = 'ამ მოქმედების უფლება არ გაქვთ.') => new HttpError(403, msg);
+// florist-ს მხოლოდ საკუთარი ჩანაწერის წაშლა შეუძლია (middleware-ი აძლევს scope = 'own'); ძველი ჩანაწერები (created_by NULL) მასზე არ ვრცელდება
+export function requireDeleteRight({ data }, createdBy) {
+  if (data.scope === 'own' && createdBy !== data.user.id) throw forbidden('სხვის მიერ დამატებული ჩანაწერის წაშლა მხოლოდ მენეჯერს ან მფლობელს შეუძლია.');
+}
+
 export const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 
@@ -100,8 +133,21 @@ export function parseId(v) {
   return n;
 }
 
+// ავტორი: cb/ub — მომხმარებლის id, cbn/ubn — სახელი (ძველ ჩანაწერებზე null)
+const ORDER_SELECT = `SELECT o.id, o.number, o.date, o.price, o.note, o.created_by, cu.name AS created_by_name, o.updated_by, uu.name AS updated_by_name
+  FROM orders o LEFT JOIN users cu ON cu.id = o.created_by LEFT JOIN users uu ON uu.id = o.updated_by`;
+const WRITEOFF_SELECT = `SELECT o.id, o.date, o.reason, o.note, o.created_by, cu.name AS created_by_name, o.updated_by, uu.name AS updated_by_name
+  FROM write_offs o LEFT JOIN users cu ON cu.id = o.created_by LEFT JOIN users uu ON uu.id = o.updated_by`;
+export const attrib = ({ created_by, created_by_name, updated_by, updated_by_name, ...r }) =>
+  ({ ...r, cb: created_by ?? null, cbn: created_by_name ?? null, ub: updated_by ?? null, ubn: updated_by_name ?? null });
+// POST/PUT პასუხებისთვის: ავტორი უკვე ცნობილია, ბაზიდან ხელახლა წაკითხვა არ სჭირდება
+export const stamp = (user, created) => created
+  ? { cb: user.id, cbn: user.name, ub: null, ubn: null }
+  : { ub: user.id, ubn: user.name };
+
 export async function loadOrders(db, where = '', binds = []) {
-  const { results: orders } = await db.prepare(`SELECT id, number, date, price, note FROM orders ${where} ORDER BY date DESC, number DESC, id DESC`).bind(...binds).all();
+  const { results } = await db.prepare(`${ORDER_SELECT} ${where} ORDER BY o.date DESC, o.number DESC, o.id DESC`).bind(...binds).all();
+  const orders = results.map(attrib);
   if (!orders.length) return [];
   const ids = orders.map(o => o.id);
   const items = [];
@@ -174,7 +220,8 @@ export async function validateWriteOff(db, body) {
 }
 
 export async function loadWriteOffs(db, where = '', binds = []) {
-  const { results: rows } = await db.prepare(`SELECT id, date, reason, note FROM write_offs ${where} ORDER BY date DESC, id DESC`).bind(...binds).all();
+  const { results } = await db.prepare(`${WRITEOFF_SELECT} ${where} ORDER BY o.date DESC, o.id DESC`).bind(...binds).all();
+  const rows = results.map(attrib);
   if (!rows.length) return [];
   const ids = rows.map(o => o.id);
   const items = [];
@@ -197,15 +244,16 @@ export function cleanName(v) {
   return name;
 }
 
-// Everything the app needs, in ONE D1 round trip (a batch of 5 reads).
-export async function loadAll(db) {
-  const [fl, or, oi, wo, wi] = await db.batch([
+// Everything the app needs, in ONE D1 round trip. Couriers get no write-offs (not part of their role).
+export async function loadAll(db, role = 'owner') {
+  const withWO = role !== 'courier';
+  const res = await db.batch([
     db.prepare('SELECT id, name FROM flowers WHERE active = 1 ORDER BY id'),
-    db.prepare('SELECT id, number, date, price, note FROM orders ORDER BY date DESC, number DESC, id DESC'),
+    db.prepare(`${ORDER_SELECT} ORDER BY o.date DESC, o.number DESC, o.id DESC`),
     db.prepare('SELECT order_id, flower_id, flower_name, qty FROM order_items ORDER BY id'),
-    db.prepare('SELECT id, date, reason, note FROM write_offs ORDER BY date DESC, id DESC'),
-    db.prepare('SELECT write_off_id, flower_id, flower_name, qty FROM write_off_items ORDER BY id'),
+    ...(withWO ? [db.prepare(`${WRITEOFF_SELECT} ORDER BY o.date DESC, o.id DESC`), db.prepare('SELECT write_off_id, flower_id, flower_name, qty FROM write_off_items ORDER BY id')] : []),
   ]);
+  const [fl, or, oi, wo, wi] = res;
   const attach = (rows, items, key) => {
     const by = new Map(rows.map(r => [r.id, (r.items = [], r)]));
     for (const it of items) by.get(it[key])?.items.push({ flowerId: it.flower_id, name: it.flower_name, qty: it.qty });
@@ -213,7 +261,7 @@ export async function loadAll(db) {
   };
   return {
     flowers: fl.results,
-    orders: attach(or.results, oi.results, 'order_id'),
-    writeoffs: attach(wo.results, wi.results, 'write_off_id'),
+    orders: attach(or.results.map(attrib), oi.results, 'order_id'),
+    writeoffs: withWO ? attach(wo.results.map(attrib), wi.results, 'write_off_id') : [],
   };
 }

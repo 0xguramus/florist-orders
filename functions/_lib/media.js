@@ -55,15 +55,18 @@ export const meta = o => ({ width: dim(o.w ?? o.width), height: dim(o.h ?? o.hei
 export const toItem = r => ({
   id: r.id, name: r.filename, mime: r.mime, size: r.size, kind: r.kind, note: r.note,
   w: r.width, h: r.height, dur: r.duration, thumb: !!r.thumb_key,
+  cb: r.created_by ?? null, cbn: r.created_by_name ?? null, ub: r.updated_by ?? null, ubn: r.updated_by_name ?? null,
   at: String(r.created_at).replace(' ', 'T') + 'Z',
 });
-export const COLS = 'id, r2_key, thumb_key, filename, mime, size, kind, note, width, height, duration, created_at';
+// created_by_name / updated_by_name — JOIN users (ძველ ფაილებზე NULL)
+export const COLS = 'm.id, m.r2_key, m.thumb_key, m.filename, m.mime, m.size, m.kind, m.note, m.width, m.height, m.duration, m.created_at, m.created_by, m.updated_by, cu.name AS created_by_name, uu.name AS updated_by_name';
+export const FROM = 'media m LEFT JOIN users cu ON cu.id = m.created_by LEFT JOIN users uu ON uu.id = m.updated_by';
 
-export async function insertMedia(db, env, { key, mime, kind, name, size, width, height, duration }) {
+export async function insertMedia(db, env, { key, mime, kind, name, size, width, height, duration }, user) {
   try {
-    const row = await db.prepare(`INSERT INTO media (r2_key, filename, mime, size, kind, width, height, duration) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLS}`)
-      .bind(key, name, mime, size, kind, width, height, duration).first();
-    return toItem(row);
+    const row = await db.prepare(`INSERT INTO media (r2_key, filename, mime, size, kind, width, height, duration, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, r2_key, thumb_key, filename, mime, size, kind, note, width, height, duration, created_at, created_by`)
+      .bind(key, name, mime, size, kind, width, height, duration, user.id).first();
+    return toItem({ ...row, created_by_name: user.name });
   } catch (e) {
     await env.MEDIA.delete(key).catch(() => {}); // ბაზაში ჩაწერა ვერ მოხერხდა — R2-ში ობოლი ფაილი არ დარჩეს
     throw e;
@@ -71,7 +74,7 @@ export async function insertMedia(db, env, { key, mime, kind, name, size, width,
 }
 
 export async function getRow(db, id) {
-  const row = await db.prepare(`SELECT ${COLS} FROM media WHERE id = ?`).bind(id).first();
+  const row = await db.prepare(`SELECT ${COLS} FROM ${FROM} WHERE m.id = ?`).bind(id).first();
   if (!row) throw new HttpError(404, 'ფაილი ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
   return row;
 }
