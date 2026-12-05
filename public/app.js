@@ -79,7 +79,7 @@ function maybeSync(maxAge = 30000) {
 }
 function renderCurrent() {
   const v = document.body.dataset.view;
-  if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary();
+  if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter();
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
@@ -141,6 +141,7 @@ function show(view) {
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   document.body.dataset.view = view;
   renderCurrent(); // მეხსიერებიდან, მყისიერად
+  if (view === 'media') { MEDIA.err = false; if (MEDIA.loaded && Date.now() - MEDIA.at > 120000) loadMedia(true); }
   window.scrollTo(0, 0);
   maybeSync();
 }
@@ -571,6 +572,353 @@ $('#btn-csv').onclick = () => {
   a.download = `shekvetebi-${ordersRange.slug()}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+/* ---------- საცავი (ფოტო/ვიდეო; ფაილები Cloudflare R2-ში ინახება) ---------- */
+const MEDIA = { items: [], next: null, kind: '', stats: null, loaded: false, loading: false, at: 0, gen: 0, err: false };
+const SINGLE_LIMIT = 50 * 1024 * 1024;   // ამაზე დიდი ფაილი ნაწილ-ნაწილ (multipart) იტვირთება
+const MAX_UPLOAD = 2 * 1024 ** 3;
+const fmtSize = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB';
+const fmtDur = s => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ':' + pad(m) : m) + ':' + pad(s % 60); };
+const fileUrl = (it, dl) => `/api/media/${it.id}/file${dl ? '?download=1' : ''}`;
+const thumbUrl = it => `/api/media/${it.id}/thumb`;
+const EXT_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', '3gp': 'video/3gpp' };
+const guessType = f => f.type || EXT_TYPES[(/\.([a-z0-9]+)$/i.exec(f.name) || [])[1]?.toLowerCase()] || '';
+
+async function loadMedia(reset) {
+  if (reset) { MEDIA.gen++; MEDIA.loading = false; MEDIA.next = null; MEDIA.loaded = false; }
+  else if (MEDIA.loading || !MEDIA.loaded || MEDIA.next == null) return;
+  const gen = MEDIA.gen; MEDIA.loading = true; MEDIA.err = false;
+  if (reset && !MEDIA.items.length) renderMedia();
+  try {
+    const q = new URLSearchParams({ limit: '60' });
+    if (MEDIA.kind) q.set('kind', MEDIA.kind);
+    if (!reset) q.set('before', MEDIA.next);
+    const d = await apiRaw('media?' + q, 'GET');
+    if (gen !== MEDIA.gen) return;
+    const from = reset ? 0 : MEDIA.items.length;
+    if (reset) MEDIA.items = d.items;
+    else { const have = new Set(MEDIA.items.map(i => i.id)); MEDIA.items.push(...d.items.filter(i => !have.has(i.id))); }
+    MEDIA.next = d.next; MEDIA.loaded = true; MEDIA.at = Date.now();
+    if (d.stats) MEDIA.stats = d.stats;
+    MEDIA.loading = false;
+    renderMedia(reset ? undefined : from);
+    if (V.open) vRender(false);
+  } catch (e) {
+    if (gen === MEDIA.gen) { MEDIA.loading = false; MEDIA.err = !MEDIA.loaded; toast(e.message); renderMedia(); }
+  }
+}
+function mediaEnter() {
+  if (!MEDIA.loaded && !MEDIA.loading && !MEDIA.err) loadMedia(true);
+}
+
+const mcell = it => `<button type="button" class="mcell" data-id="${it.id}" aria-label="${esc(it.name)}">
+  <span class="ph"><svg class="ic"><use href="#${it.kind === 'video' ? 'i-play' : 'i-media'}"/></svg></span>
+  ${it.kind === 'video' && !it.thumb ? '' : `<img loading="lazy" decoding="async" alt="" src="${it.thumb ? thumbUrl(it) : fileUrl(it)}">`}
+  ${it.kind === 'video' ? `<span class="vb"><svg class="ic"><use href="#i-play"/></svg>${it.dur ? fmtDur(it.dur) : 'ვიდეო'}</span>` : ''}
+</button>`;
+
+function renderMedia(appendFrom) {
+  const grid = $('#media-grid');
+  if (typeof appendFrom === 'number' && appendFrom > 0) grid.insertAdjacentHTML('beforeend', MEDIA.items.slice(appendFrom).map(mcell).join(''));
+  else grid.innerHTML = MEDIA.items.map(mcell).join('');
+  const s = MEDIA.stats;
+  $('#media-stats').textContent = s && (s.photos || s.videos) ? `${s.photos} ფოტო · ${s.videos} ვიდეო · ${fmtSize(s.bytes)}` : '';
+  const empty = $('#media-empty');
+  if (!MEDIA.items.length) {
+    empty.hidden = false;
+    empty.textContent = MEDIA.err ? 'ჩატვირთვა ვერ მოხერხდა. გახსენით ეს ჩანართი თავიდან.' : !MEDIA.loaded ? 'იტვირთება…'
+      : MEDIA.kind === 'photo' ? 'ფოტო ჯერ არ არის ატვირთული.' : MEDIA.kind === 'video' ? 'ვიდეო ჯერ არ არის ატვირთული.'
+      : 'საცავი ჯერ ცარიელია. ფოტოების ან ვიდეოების ასატვირთად დააჭირეთ ღილაკს „ფაილების ატვირთვა“.';
+  } else empty.hidden = true;
+  $('#media-more').hidden = MEDIA.next == null;
+  watchMore();
+}
+let moreObs;
+function watchMore() {
+  if (!('IntersectionObserver' in window)) return;
+  moreObs ||= new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMedia(false); }, { rootMargin: '600px' });
+  moreObs.disconnect(); if (!$('#media-more').hidden) moreObs.observe($('#media-more'));
+}
+$('#btn-media-more').onclick = () => loadMedia(false);
+// მინიატურის ჩატვირთვის/შეცდომის დამუშავება (load/error არ ბუშტავს — capture)
+$('#media-grid').addEventListener('load', e => { if (e.target.tagName === 'IMG') { e.target.classList.add('ok'); } }, true);
+$('#media-grid').addEventListener('error', e => {
+  const img = e.target; if (img.tagName !== 'IMG') return;
+  const it = MEDIA.items.find(i => String(i.id) === img.closest('.mcell')?.dataset.id);
+  if (it && it.kind === 'photo' && !img.dataset.fb && it.thumb) { img.dataset.fb = '1'; img.src = fileUrl(it); } else img.remove();
+}, true);
+$('#media-grid').addEventListener('click', e => {
+  const c = e.target.closest('.mcell'); if (!c) return;
+  const i = MEDIA.items.findIndex(x => String(x.id) === c.dataset.id);
+  if (i >= 0) vOpen(i);
+});
+$('#media-filter').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b || b.dataset.kind === MEDIA.kind) return;
+  MEDIA.kind = b.dataset.kind;
+  $$('.chip', $('#media-filter')).forEach(c => { const on = c === b; c.classList.toggle('active', on); c.setAttribute('aria-selected', on); });
+  MEDIA.items = []; loadMedia(true);
+});
+
+/* --- ატვირთვა --- */
+function xhrSend(method, url, body, headers = {}, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open(method, url); x.withCredentials = true;
+    for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
+    if (onProgress) x.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
+    x.onerror = x.ontimeout = () => reject(new ApiError('ინტერნეტთან კავშირი ვერ მოხერხდა. შეამოწმეთ ინტერნეტი და სცადეთ თავიდან.', 0));
+    x.onload = () => {
+      let d = null; try { d = JSON.parse(x.responseText); } catch {}
+      if (x.status === 401) { clearCache(); location.href = '/login'; return reject(new ApiError('სესია ამოიწურა. შედით თავიდან.', 401)); }
+      if (x.status >= 200 && x.status < 300) resolve(d);
+      else reject(new ApiError(d?.error || `შეცდომა (${x.status}). სცადეთ თავიდან.`, x.status));
+    };
+    x.send(body);
+  });
+}
+const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('img')); i.src = src; });
+function thumbBlob(source, w, h) {
+  const k = Math.min(1, 480 / Math.max(w, h)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(b => res(b), 'image/jpeg', 0.78));
+}
+// ზომები + JPEG მინიატურა (ვიდეოსთვის — პირველი კადრი). შეცდომისას მინიატურის გარეშე გრძელდება.
+async function probe(file, type) {
+  const info = { w: null, h: null, dur: null, thumb: null };
+  const url = URL.createObjectURL(file);
+  try {
+    if (type.startsWith('image/')) {
+      const img = await loadImg(url);
+      info.w = img.naturalWidth; info.h = img.naturalHeight;
+      if (info.w && info.h) info.thumb = await thumbBlob(img, info.w, info.h);
+    } else {
+      await new Promise(resolve => {
+        const v = document.createElement('video');
+        v.muted = true; v.playsInline = true; v.preload = 'auto'; v.setAttribute('playsinline', ''); v.setAttribute('muted', '');
+        const done = () => { clearTimeout(t); v.removeAttribute('src'); v.load(); resolve(); };
+        const t = setTimeout(done, 12000);
+        v.onerror = done;
+        v.onloadedmetadata = () => {
+          info.w = v.videoWidth || null; info.h = v.videoHeight || null; info.dur = isFinite(v.duration) ? v.duration : null;
+          try { v.currentTime = Math.min(1, (v.duration || 2) / 10); } catch { done(); }
+        };
+        v.onseeked = async () => {
+          try { if (v.videoWidth) info.thumb = await thumbBlob(v, v.videoWidth, v.videoHeight); } catch {}
+          done();
+        };
+        v.src = url;
+      });
+    }
+  } catch {} finally { URL.revokeObjectURL(url); }
+  return info;
+}
+
+const UP = { queue: [], busy: false, ok: 0, fail: 0 };
+window.addEventListener('beforeunload', e => { if (UP.busy) { e.preventDefault(); e.returnValue = ''; } });
+$('#btn-upload').onclick = () => $('#media-input').click();
+$('#media-input').onchange = e => { const files = [...e.target.files]; e.target.value = ''; enqueueUploads(files); };
+function enqueueUploads(files) {
+  const box = $('#up-list');
+  for (const file of files) {
+    const el = document.createElement('div');
+    el.className = 'up-item';
+    el.innerHTML = `<div class="up-row"><span class="up-name">${esc(file.name)}</span><span class="up-st">ელოდება</span></div><div class="up-bar"><i></i></div>`;
+    box.prepend(el);
+    UP.queue.push({ file, el });
+  }
+  box.hidden = !box.children.length;
+  if (!UP.busy) runUploads();
+}
+const upSet = (t, text, pct, cls) => {
+  if (text != null) $('.up-st', t.el).textContent = text;
+  if (pct != null) $('.up-bar i', t.el).style.width = pct + '%';
+  if (cls) t.el.classList.add(cls);
+};
+async function runUploads() {
+  UP.busy = true; UP.ok = 0; UP.fail = 0;
+  while (UP.queue.length) {
+    const t = UP.queue.shift();
+    try { await uploadOne(t); UP.ok++; }
+    catch (e) {
+      UP.fail++;
+      t.el.classList.add('err'); upSet(t, e.message, 100);
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'up-retry'; b.textContent = 'თავიდან ცდა';
+      b.onclick = () => { b.remove(); t.el.classList.remove('err'); upSet(t, 'ელოდება', 0); UP.queue.push(t); if (!UP.busy) runUploads(); };
+      t.el.appendChild(b);
+    }
+  }
+  UP.busy = false;
+  if (UP.ok && !UP.fail) toast(UP.ok === 1 ? 'ფაილი აიტვირთა.' : `აიტვირთა ${UP.ok} ფაილი.`);
+  else if (UP.fail) toast(UP.ok ? `აიტვირთა ${UP.ok}, ვერ აიტვირთა ${UP.fail}.` : (UP.fail === 1 ? 'ფაილი ვერ აიტვირთა.' : `ვერ აიტვირთა ${UP.fail} ფაილი.`));
+}
+async function uploadOne(t) {
+  const f = t.file, type = guessType(f);
+  if (!/^(image|video)\//.test(type) || /svg|xml/.test(type)) throw new Error('ფოტო ან ვიდეო არ არის.');
+  if (!f.size) throw new Error('ფაილი ცარიელია.');
+  if (f.size > MAX_UPLOAD) throw new Error('ძალიან დიდია (მაქსიმუმ 2 GB).');
+  upSet(t, 'მზადდება…', 0);
+  const info = await probe(f, type);
+  const meta = { w: info.w || '', h: info.h || '', d: info.dur || '' };
+  const prog = (loaded, total) => { const p = Math.min(99, Math.floor(loaded / total * 100)); upSet(t, `${p}%`, p); };
+  let item;
+  if (f.size <= SINGLE_LIMIT) {
+    const q = new URLSearchParams({ name: f.name, type, ...meta });
+    item = (await xhrSend('POST', '/api/media?' + q, f, { 'content-type': type }, prog)).item;
+  } else item = await uploadMulti(f, type, meta, prog);
+  if (info.thumb) {
+    try { item = (await xhrSend('PUT', `/api/media/${item.id}/thumb`, info.thumb, { 'content-type': 'image/jpeg' })).item; } catch {}
+  }
+  upSet(t, 'დასრულდა', 100, 'done');
+  setTimeout(() => { t.el.remove(); $('#up-list').hidden = !$('#up-list').children.length; }, 5000);
+  mediaAdded(item);
+}
+async function uploadMulti(f, type, meta, prog) {
+  const init = await apiRaw('media/multipart', 'POST', { name: f.name, type, size: f.size });
+  const ps = init.partSize, total = Math.ceil(f.size / ps), parts = [];
+  const q = n => `?key=${encodeURIComponent(init.key)}${n ? '&part=' + n : ''}`;
+  try {
+    let sent = 0;
+    for (let n = 1; n <= total; n++) {
+      const blob = f.slice((n - 1) * ps, n * ps);
+      for (let attempt = 1; ; attempt++) {
+        try {
+          parts.push(await xhrSend('PUT', `/api/media/multipart/${init.uploadId}${q(n)}`, blob, {}, (l) => prog(sent + l, f.size)));
+          break;
+        } catch (e) {
+          if (e.status === 401 || (e.status >= 400 && e.status < 500) || attempt >= 4) throw e;
+          await new Promise(r => setTimeout(r, 800 * attempt));
+        }
+      }
+      sent += blob.size;
+    }
+    const d = await apiRaw(`media/multipart/${init.uploadId}${q()}`, 'POST', { parts, name: f.name, type, ...meta });
+    return d.item;
+  } catch (e) {
+    apiRaw(`media/multipart/${init.uploadId}${q()}`, 'DELETE').catch(() => {});
+    throw e;
+  }
+}
+function mediaAdded(item) {
+  if (!MEDIA.loaded && !MEDIA.loading) { MEDIA.items = []; }
+  if (!MEDIA.kind || MEDIA.kind === item.kind) {
+    if (!MEDIA.items.some(i => i.id === item.id)) MEDIA.items.unshift(item);
+  }
+  const s = MEDIA.stats ||= { photos: 0, videos: 0, bytes: 0 };
+  s[item.kind === 'video' ? 'videos' : 'photos']++; s.bytes += item.size;
+  if (document.body.dataset.view === 'media' || MEDIA.loaded) renderMedia();
+}
+
+/* --- სრულეკრანიანი ნახვა --- */
+const V = { open: false, idx: -1, id: null };
+const vEl = $('#viewer'), vStage = $('#v-stage'), vNote = $('#v-note');
+const vItem = () => MEDIA.items[V.idx];
+function vClear() {
+  const vid = $('video', vStage); if (vid) { vid.pause(); vid.removeAttribute('src'); vid.load(); }
+  vStage.innerHTML = '';
+}
+function vTotal() { const s = MEDIA.stats; if (!s) return MEDIA.items.length; return MEDIA.kind === 'photo' ? s.photos : MEDIA.kind === 'video' ? s.videos : s.photos + s.videos; }
+function vRender(fresh = true, dir = 0) {
+  const it = vItem(); if (!it) return;
+  V.id = it.id;
+  vEl.classList.toggle('is-video', it.kind === 'video');
+  $('#v-count').textContent = `${V.idx + 1} / ${Math.max(vTotal(), MEDIA.items.length)}`;
+  const d = new Date(it.at);
+  $('#v-meta').textContent = [it.name, `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`, fmtSize(it.size), it.w && it.h ? `${it.w}×${it.h}` : ''].filter(Boolean).join(' · ');
+  const dl = $('#v-dl'); dl.href = fileUrl(it, true); dl.setAttribute('download', it.name);
+  $('#v-prev').hidden = V.idx <= 0;
+  $('#v-next').hidden = V.idx >= MEDIA.items.length - 1 && MEDIA.next == null;
+  if (!fresh) return;
+  vNote.value = it.note || ''; vNote.blur();
+  vClear();
+  if (it.kind === 'video') {
+    vStage.innerHTML = `<video controls playsinline webkit-playsinline preload="metadata" ${it.thumb ? `poster="${thumbUrl(it)}"` : ''} src="${fileUrl(it)}"></video>`;
+  } else {
+    vStage.innerHTML = `<div class="v-spin"></div><img alt="${esc(it.name)}" draggable="false" src="${fileUrl(it)}">`;
+    const img = $('img', vStage);
+    img.onload = img.onerror = () => $('.v-spin', vStage)?.remove();
+  }
+  if (dir) vStage.firstElementChild?.animate([{ transform: `translateX(${dir * 40}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'ease-out' });
+  // მეზობელი ფოტოები წინასწარ
+  [MEDIA.items[V.idx + 1], MEDIA.items[V.idx - 1]].forEach(n => { if (n && n.kind === 'photo') new Image().src = fileUrl(n); });
+}
+function vOpen(i) {
+  V.open = true; V.idx = i;
+  vEl.hidden = false; document.body.classList.add('v-open');
+  history.pushState({ v: 1 }, '');
+  vRender();
+}
+function vHide() {
+  if (!V.open) return;
+  V.open = false; vEl.hidden = true; document.body.classList.remove('v-open'); vClear();
+}
+function vClose() { flushNote(); if (history.state && history.state.v) history.back(); else vHide(); }
+window.addEventListener('popstate', () => { if (V.open) { flushNote(); vHide(); } });
+async function vGo(dir) {
+  flushNote();
+  let i = V.idx + dir;
+  if (i < 0) return;
+  if (i >= MEDIA.items.length) {
+    if (MEDIA.next == null) return;
+    await loadMedia(false);
+    if (i >= MEDIA.items.length) return;
+  }
+  V.idx = i; vRender(true, dir);
+  if (MEDIA.next != null && V.idx >= MEDIA.items.length - 6) loadMedia(false);
+}
+$('#v-close').onclick = vClose;
+$('#v-prev').onclick = () => vGo(-1);
+$('#v-next').onclick = () => vGo(1);
+document.addEventListener('keydown', e => {
+  if (!V.open) return;
+  if (e.key === 'Escape') vClose();
+  else if (e.target.tagName !== 'INPUT' && e.key === 'ArrowLeft') vGo(-1);
+  else if (e.target.tagName !== 'INPUT' && e.key === 'ArrowRight') vGo(1);
+});
+// გადაფურცვლა (swipe)
+let tx = null;
+vStage.addEventListener('touchstart', e => {
+  if (e.touches.length !== 1) { tx = null; return; }
+  const t = e.touches[0], r = vStage.getBoundingClientRect();
+  const onControls = vItem()?.kind === 'video' && t.clientY > r.bottom - 90; // ვიდეოს კონტროლების ზოლზე გადაფურცვლა არ ვრცელდება
+  tx = onControls ? null : { x: t.clientX, y: t.clientY };
+}, { passive: true });
+vStage.addEventListener('touchend', e => {
+  if (!tx) return;
+  const t = e.changedTouches[0], dx = t.clientX - tx.x, dy = t.clientY - tx.y; tx = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) vGo(dx < 0 ? 1 : -1);
+}, { passive: true });
+
+// შენიშვნა
+let noteSaving = Promise.resolve();
+function flushNote() {
+  const it = vItem(); if (!it || vNote.value.trim() === (it.note || '')) return;
+  const v = vNote.value.trim(), id = it.id;
+  noteSaving = apiRaw(`media/${id}`, 'PATCH', { note: v }).then(d => {
+    const x = MEDIA.items.find(i => i.id === id); if (x) x.note = d.item.note;
+    toast('შენიშვნა შენახულია.');
+  }).catch(e => toast(e.message));
+}
+vNote.addEventListener('change', flushNote);
+vNote.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); vNote.blur(); } });
+
+// წაშლა
+$('#v-del').onclick = async () => {
+  const it = vItem(); if (!it) return;
+  if (!confirm(`წაიშალოს ${it.kind === 'video' ? 'ვიდეო' : 'ფოტო'}? ამ მოქმედებას ვეღარ გააუქმებთ.`)) return;
+  const btn = $('#v-del'); btn.disabled = true;
+  try {
+    await apiRaw(`media/${it.id}`, 'DELETE');
+    const s = MEDIA.stats; if (s) { s[it.kind === 'video' ? 'videos' : 'photos'] = Math.max(0, s[it.kind === 'video' ? 'videos' : 'photos'] - 1); s.bytes = Math.max(0, s.bytes - it.size); }
+    MEDIA.items.splice(V.idx, 1);
+    renderMedia();
+    toast(it.kind === 'video' ? 'ვიდეო წაიშალა.' : 'ფოტო წაიშალა.');
+    if (!MEDIA.items.length) vClose();
+    else { V.idx = Math.min(V.idx, MEDIA.items.length - 1); vRender(); }
+  } catch (e) { toast(`ვერ წაიშალა: ${e.message}`); }
+  finally { btn.disabled = false; }
 };
 
 /* ---------- გასვლა ---------- */

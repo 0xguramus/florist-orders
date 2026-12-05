@@ -1,0 +1,115 @@
+// საცავი (ფოტო/ვიდეო): საერთო დამხმარე ფუნქციები. ფაილები R2-ში ინახება (binding MEDIA), მეტამონაცემები — D1 ცხრილ media-ში.
+import { HttpError } from './db.js';
+
+export const MAX_SIZE = 2 * 1024 ** 3;            // ერთი ფაილის ზღვარი: 2 GiB
+export const SINGLE_MAX = 90 * 1024 ** 2;         // ერთი მოთხოვნით ატვირთვა (Pages-ის ბოდის ზღვარი 100 MB)
+export const PART_SIZE = 8 * 1024 ** 2;           // multipart ნაწილი (R2: ბოლოს გარდა ყველა ერთნაირი, ≥5 MiB)
+export const MAX_THUMB = 2 * 1024 ** 2;
+
+export function bucket(env) {
+  if (!env.MEDIA) throw new HttpError(503, 'საცავი ჯერ არ არის მიერთებული (R2 binding „MEDIA“).');
+  return env.MEDIA;
+}
+
+const EXT_MIME = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
+  heic: 'image/heic', heif: 'image/heif', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', '3gp': 'video/3gpp', avi: 'video/x-msvideo',
+};
+const MIME_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/heic': 'heic', 'image/heif': 'heif',
+  'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-matroska': 'mkv', 'video/3gpp': '3gp' };
+
+export function cleanFilename(v) {
+  const n = String(v ?? '').replace(/[\u0000-\u001f\u007f\\/]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  return n || 'ფაილი';
+}
+
+// გარეგანი mime + სახელი → { mime, kind } ან შეცდომა. SVG/HTML და სხვა აქტიური ფორმატები არ მიიღება (ერთი წყაროდან ვრცელდება).
+export function classify(type, name) {
+  let mime = String(type ?? '').split(';')[0].trim().toLowerCase();
+  if (!mime || mime === 'application/octet-stream') {
+    const ext = /\.([a-z0-9]{2,5})$/i.exec(String(name ?? ''))?.[1]?.toLowerCase();
+    mime = EXT_MIME[ext] || mime;
+  }
+  if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)) throw new HttpError(415, 'ეს ფორმატი არ ჯდება. ატვირთეთ ფოტო ან ვიდეო.');
+  if (mime.startsWith('image/') && !/svg|xml/.test(mime)) return { mime, kind: 'photo' };
+  if (mime.startsWith('video/')) return { mime, kind: 'video' };
+  throw new HttpError(415, 'ეს ფორმატი არ ჯდება. ატვირთეთ ფოტო ან ვიდეო.');
+}
+
+export function newKey(mime, name) {
+  const ext = MIME_EXT[mime] || (/\.([a-z0-9]{2,5})$/i.exec(name || '')?.[1] || 'bin').toLowerCase();
+  const d = new Date();
+  return `m/${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}/${crypto.randomUUID()}.${ext}`;
+}
+export const KEY_RE = /^m\/\d{6}\/[0-9a-f-]{36}\.[a-z0-9]{1,5}$/;
+export function checkKey(k) {
+  if (!KEY_RE.test(String(k ?? ''))) throw new HttpError(400, 'არასწორი მოთხოვნა.');
+  return k;
+}
+
+const dim = v => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 && n < 100000 ? n : null; };
+export const num = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n < 1e7 ? Math.round(n * 100) / 100 : null; };
+export const meta = o => ({ width: dim(o.w ?? o.width), height: dim(o.h ?? o.height), duration: num(o.d ?? o.duration) });
+
+export const toItem = r => ({
+  id: r.id, name: r.filename, mime: r.mime, size: r.size, kind: r.kind, note: r.note,
+  w: r.width, h: r.height, dur: r.duration, thumb: !!r.thumb_key,
+  at: String(r.created_at).replace(' ', 'T') + 'Z',
+});
+export const COLS = 'id, r2_key, thumb_key, filename, mime, size, kind, note, width, height, duration, created_at';
+
+export async function insertMedia(db, env, { key, mime, kind, name, size, width, height, duration }) {
+  try {
+    const row = await db.prepare(`INSERT INTO media (r2_key, filename, mime, size, kind, width, height, duration) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLS}`)
+      .bind(key, name, mime, size, kind, width, height, duration).first();
+    return toItem(row);
+  } catch (e) {
+    await env.MEDIA.delete(key).catch(() => {}); // ბაზაში ჩაწერა ვერ მოხერხდა — R2-ში ობოლი ფაილი არ დარჩეს
+    throw e;
+  }
+}
+
+export async function getRow(db, id) {
+  const row = await db.prepare(`SELECT ${COLS} FROM media WHERE id = ?`).bind(id).first();
+  if (!row) throw new HttpError(404, 'ფაილი ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
+  return row;
+}
+
+export function contentDisposition(name, download) {
+  const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\%]/g, '_');
+  return `${download ? 'attachment' : 'inline'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`;
+}
+
+// "bytes=a-b" → { start, end } | 'bad' (უგულებელვყოფთ) | 'unsat' (416)
+export function parseRange(h, size) {
+  if (!h) return null;
+  const m = /^bytes=(\d*)-(\d*)$/i.exec(h.trim());
+  if (!m || (m[1] === '' && m[2] === '')) return 'bad';
+  let start, end;
+  if (m[1] === '') { const n = Number(m[2]); if (!n) return 'unsat'; start = Math.max(0, size - n); end = size - 1; }
+  else { start = Number(m[1]); end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1); }
+  if (start >= size || start > end) return 'unsat';
+  return { start, end };
+}
+
+// R2 ობიექტის გაცემა Range მხარდაჭერით (iPhone Safari-ის ვიდეოსთვის აუცილებელია)
+export async function serveObject(env, request, { key, size, mime, filename, download, cache }) {
+  const range = parseRange(request.headers.get('range'), size);
+  const base = {
+    'content-type': mime, 'accept-ranges': 'bytes', 'cache-control': cache,
+    'content-disposition': contentDisposition(filename, download),
+  };
+  if (range === 'unsat') return new Response(null, { status: 416, headers: { ...base, 'content-range': `bytes */${size}` } });
+  const part = range && range !== 'bad';
+  const obj = part ? await env.MEDIA.get(key, { range: { offset: range.start, length: range.end - range.start + 1 } }) : await env.MEDIA.get(key);
+  if (!obj) throw new HttpError(404, 'ფაილი საცავში ვერ მოიძებნა.');
+  const headers = { ...base, etag: obj.httpEtag };
+  if (part) {
+    headers['content-range'] = `bytes ${range.start}-${range.end}/${size}`;
+    headers['content-length'] = String(range.end - range.start + 1);
+    return new Response(obj.body, { status: 206, headers });
+  }
+  headers['content-length'] = String(size);
+  return new Response(obj.body, { status: 200, headers });
+}

@@ -4,12 +4,12 @@ Password-protected order log for the flower shop. Cloudflare Pages + Pages Funct
 
 - `public/` — static site (output directory)
 - `functions/_middleware.js` — protects everything except `/login`, `/fonts/*`, `/api/login`, `/api/logout`
-- `functions/api/` — `orders` (GET, POST, PUT/DELETE `/:id`), `flowers` (GET, POST, PUT/DELETE `/:id`), `writeoffs` (ჩამოწერა: GET, POST, GET/PUT/DELETE `/:id`), `bootstrap` (GET: flowers + orders + write-offs in one D1 batch), `login`, `logout`
+- `functions/api/` — `orders` (GET, POST, PUT/DELETE `/:id`), `flowers` (GET, POST, PUT/DELETE `/:id`), `writeoffs` (ჩამოწერა: GET, POST, GET/PUT/DELETE `/:id`), `bootstrap` (GET: flowers + orders + write-offs in one D1 batch), `login`, `logout`, `media` (საცავი: list, upload, `multipart/*` for large files, `/:id/file` with Range, `/:id/thumb`, PATCH note, DELETE)
 - `schema.sql` — reference schema; tables are created automatically on the first request
 
 ## Cloudflare Pages settings
 - Framework preset: None · Build command: *(empty)* · Build output directory: `public` · Root directory: *(empty)*
-- Bindings: D1 database → variable name `DB`
+- Bindings: D1 database → variable name `DB`; R2 bucket `florist-orders-media` → variable name `MEDIA` (production and preview)
 - Variables (secret): `APP_PASSWORD`, `SESSION_SECRET` (32+ random bytes)
 - Compatibility date: 2025-10-01 or later
 

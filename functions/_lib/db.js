@@ -16,10 +16,13 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)`,
   `CREATE TABLE IF NOT EXISTS login_failures (ip TEXT NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_login_failures ON login_failures(ip, ts)`,
+  // v5: საცავი (ფოტო/ვიდეო). ფაილები R2-შია (binding MEDIA), აქ მხოლოდ მეტამონაცემებია.
+  `CREATE TABLE IF NOT EXISTS media (id INTEGER PRIMARY KEY AUTOINCREMENT, r2_key TEXT NOT NULL UNIQUE, thumb_key TEXT, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL CHECK (kind IN ('photo','video')), note TEXT NOT NULL DEFAULT '', width INTEGER, height INTEGER, duration REAL, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE INDEX IF NOT EXISTS idx_media_kind ON media(kind, id)`,
 ];
 
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '4';
+export const SCHEMA_VERSION = '5';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {

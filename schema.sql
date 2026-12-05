@@ -59,3 +59,7 @@ CREATE TABLE IF NOT EXISTS login_failures (
   ts INTEGER NOT NULL                              -- unix ms
 );
 CREATE INDEX IF NOT EXISTS idx_login_failures ON login_failures(ip, ts);
+
+-- v5: საცავი (ფოტო/ვიდეო); ფაილები R2-შია (MEDIA), აქ მხოლოდ მეტამონაცემები
+CREATE TABLE IF NOT EXISTS media (id INTEGER PRIMARY KEY AUTOINCREMENT, r2_key TEXT NOT NULL UNIQUE, thumb_key TEXT, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL CHECK (kind IN ('photo','video')), note TEXT NOT NULL DEFAULT '', width INTEGER, height INTEGER, duration REAL, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS idx_media_kind ON media(kind, id);

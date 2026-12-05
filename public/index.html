@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=12">
-<script src="/app.js?v=12" defer></script>
-<script src="/install.js?v=12" defer></script>
+<link rel="stylesheet" href="/style.css?v=13">
+<script src="/app.js?v=13" defer></script>
+<script src="/install.js?v=13" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -43,6 +43,11 @@
   <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></symbol>
   <symbol id="i-waste" viewBox="0 0 24 24"><path d="M12 21v-8"/><path d="M12 13c-3.5 0-6-2.3-6-5.5 2.6 0 4.6 1 6 3 1.4-2 3.4-3 6-3 0 3.2-2.5 5.5-6 5.5z"/><path d="M8 21h8"/><path d="M4 4l16 16"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-media" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17l4.6-4.4a1.5 1.5 0 0 1 2.1 0L15 17M13.5 15.2l1.6-1.6a1.5 1.5 0 0 1 2.1 0l3 2.9"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol>
 </svg>
 
 <header class="top">
@@ -163,12 +168,31 @@
     <div id="summary"></div>
   </section>
 
+  <!-- საცავი -->
+  <section id="view-media" class="view">
+    <h2>საცავი</h2>
+    <p class="lead">ფოტოები და ვიდეოები ერთ ადგილას.</p>
+    <input id="media-input" type="file" accept="image/*,video/*" multiple hidden>
+    <button type="button" class="btn primary full" id="btn-upload"><svg class="ic"><use href="#i-upload"/></svg>ფაილების ატვირთვა</button>
+    <div id="up-list" class="up-list" hidden></div>
+    <div class="chips media-chips" id="media-filter" role="tablist" aria-label="ფილტრი">
+      <button type="button" class="chip active" role="tab" aria-selected="true" data-kind="">ყველა</button>
+      <button type="button" class="chip" role="tab" aria-selected="false" data-kind="photo">ფოტო</button>
+      <button type="button" class="chip" role="tab" aria-selected="false" data-kind="video">ვიდეო</button>
+    </div>
+    <p class="media-stats" id="media-stats"></p>
+    <div id="media-grid" class="mgrid"></div>
+    <div id="media-more" class="media-more" hidden><button type="button" class="btn ghost" id="btn-media-more">მეტის ჩატვირთვა</button></div>
+    <div id="media-empty" class="card muted-card" hidden></div>
+  </section>
+
   <footer class="foot">მონაცემები დაცულ საერთო ბაზაში ინახება.</footer>
 </main>
 
 <nav class="tabbar" aria-label="ნავიგაცია">
   <button class="tab active" data-view="orders"><svg class="ic"><use href="#i-list"/></svg><span>შეკვეთები</span></button>
   <button class="tab" data-view="writeoff"><svg class="ic"><use href="#i-waste"/></svg><span>ჩამოწერები</span></button>
+  <button class="tab" data-view="media"><svg class="ic"><use href="#i-media"/></svg><span>საცავი</span></button>
   <button class="tab" data-view="summary"><svg class="ic"><use href="#i-chart"/></svg><span>შეჯამება</span></button>
 </nav>
 
@@ -195,6 +219,23 @@
     <p class="boot-title">მონაცემები ვერ ჩაიტვირთა</p>
     <p class="boot-msg" id="boot-msg"></p>
     <button class="btn primary" id="btn-retry">თავიდან ცდა</button>
+  </div>
+</div>
+
+<!-- საცავის ნახვა სრულ ეკრანზე -->
+<div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-label="ნახვა" hidden>
+  <div class="v-top">
+    <button type="button" class="v-btn" id="v-close" aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    <span class="v-count" id="v-count"></span>
+    <a class="v-btn" id="v-dl" aria-label="ჩამოტვირთვა" title="ჩამოტვირთვა" download><svg class="ic"><use href="#i-download"/></svg></a>
+    <button type="button" class="v-btn danger" id="v-del" aria-label="წაშლა" title="წაშლა"><svg class="ic"><use href="#i-trash"/></svg></button>
+  </div>
+  <div class="v-stage" id="v-stage"></div>
+  <button type="button" class="v-nav prev" id="v-prev" aria-label="წინა"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+  <button type="button" class="v-nav next" id="v-next" aria-label="შემდეგი"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+  <div class="v-bot">
+    <div class="v-meta" id="v-meta"></div>
+    <input id="v-note" type="text" maxlength="500" placeholder="დაამატეთ შენიშვნა" aria-label="შენიშვნა" enterkeyhint="done">
   </div>
 </div>
 
