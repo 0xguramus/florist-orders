@@ -39,7 +39,7 @@ async function apiRaw(path, method, body) {
 }
 
 /* ---------- მონაცემები ---------- */
-const db = { flowers: [], orders: [], writeoffs: [], team: [] };
+const db = { flowers: [], orders: [], writeoffs: [], team: [], tasks: [] };
 /* ---------- მომხმარებელი და უფლებები (სერვერი მაინც თვითონ ამოწმებს; აქ მხოლოდ ზედმეტი ღილაკები იმალება) ---------- */
 let ME = null;
 const ROLE_KA = { owner: 'მფლობელი', manager: 'მენეჯერი', florist: 'ფლორისტი', courier: 'კურიერი' };
@@ -64,7 +64,7 @@ const can = {
 const STATUSES = ['new', 'assembling', 'ready', 'shipped', 'delivered', 'cancelled'];
 const STATUS_KA = { new: 'ახალი', assembling: 'აწყობაშია', ready: 'მზადაა', shipped: 'გაგზავნილია', delivered: 'ჩაბარებულია', cancelled: 'გაუქმებულია' };
 const NEXT_STATUS = { new: 'assembling', assembling: 'ready', ready: 'shipped', shipped: 'delivered' };
-const isFinal = st => st === 'delivered' || st === 'cancelled';
+const isFinal = st => st === 'delivered' || st === 'cancelled' || st === 'done';   // done — დავალების სტატუსი
 // კურიერი: ხედავს „მზადაა“/„გაგზავნილია“ შეკვეთებს და გადაიყვანს მხოლოდ „გაგზავნილია“/„ჩაბარებულია“ სტატუსზე (სერვერიც ამას ამოწმებს)
 const COURIER_FROM = ['ready', 'shipped'], COURIER_TO = ['shipped', 'delivered'];
 const canMove = (o, st) => st !== o.status && (isRole('owner', 'manager', 'florist') || (isRole('courier') && COURIER_FROM.includes(o.status) && COURIER_TO.includes(st)));
@@ -110,7 +110,7 @@ const flowerName = id => db.flowers.find(f => sameId(f.id, id))?.name;
 const CACHE_KEY = 'ft:data:v1';
 function saveCache() {
   if (!booted) return;
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, orders: db.orders, writeoffs: db.writeoffs, team: db.team })); } catch {}
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, orders: db.orders, writeoffs: db.writeoffs, team: db.team, tasks: db.tasks })); } catch {}
 }
 function loadCache() {
   try {
@@ -120,7 +120,7 @@ function loadCache() {
   return null;
 }
 function clearCache() { try { localStorage.removeItem(CACHE_KEY); } catch {} }
-function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; }
+function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; }
 
 // ერთი მოთხოვნა (/api/bootstrap) ყველაფრისთვის; შედეგი მხოლოდ მაშინ ვრცელდება, თუ შუალედში ლოკალური ცვლილება არ მომხდარა
 let lastSync = 0, syncing = null;
@@ -142,7 +142,7 @@ function maybeSync(maxAge = 30000) {
 }
 function renderCurrent() {
   const v = document.body.dataset.view;
-  if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard();
+  if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks();
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
@@ -199,9 +199,11 @@ const woRange = makeRange($('#range-writeoffs'), { initial: 'all', withAll: true
 const summaryRange = makeRange($('#range-summary'), { initial: 'today', onChange: () => renderSummary() });
 
 /* ---------- ნავიგაცია ---------- */
+const MORE_VIEWS = ['writeoff', 'summary', 'media'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
 function show(view) {
   if ((view === 'staff' && !can.users) || (view === 'media' && !can.media) || (view === 'writeoff' && !can.writeoffs) || (view === 'summary' && !can.writeoffs)) view = 'orders';
-  $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
+  const tabOf = MORE_VIEWS.includes(view) ? 'more' : view;
+  $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === tabOf));
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   document.body.dataset.view = view;
   renderCurrent(); // მეხსიერებიდან, მყისიერად
@@ -209,7 +211,12 @@ function show(view) {
   window.scrollTo(0, 0);
   maybeSync();
 }
-$$('.tab').forEach(t => t.addEventListener('click', () => show(t.dataset.view)));
+$$('.tab').forEach(t => t.addEventListener('click', () => t.dataset.view === 'more' ? openMore() : show(t.dataset.view)));
+function openMore() {
+  $$('#dlg-more [data-go]').forEach(b => { const v = b.dataset.go; b.hidden = (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs); });
+  $('#dlg-more').showModal();
+}
+$('#dlg-more').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; $('#dlg-more').close(); show(b.dataset.go); });
 
 let toastTimer;
 function toast(msg) {
@@ -811,6 +818,355 @@ $('#od-body').addEventListener('change', e => {
   if (e.target.id === 'od-asg') setOrder(odId, { assigneeId: e.target.value ? Number(e.target.value) : null });
 });
 
+/* ---------- დავალებები ---------- */
+const T_STATUS_KA = { todo: 'გასაკეთებელი', doing: 'მუშავდება', done: 'შესრულებულია' };
+const PRIO_KA = { normal: 'ჩვეულებრივი', important: 'მნიშვნელოვანი', urgent: 'სასწრაფო' };
+const PRIO_RANK = { urgent: 0, important: 1, normal: 2 };
+const isMgrRole = () => isRole('owner', 'manager');
+// უფლებები სერვერზეც მოწმდება (functions/_lib/tasks.js); აქ მხოლოდ ზედმეტი ღილაკები იმალება
+const shopFits = t => !t.shop || ME.shop === 'both' || ME.shop === t.shop;
+const canChangeT = t => isMgrRole() || t.assigneeId === ME.id || (t.assigneeId == null && shopFits(t));
+const canEditT = t => isMgrRole() || (t.cb === ME.id && t.assigneeId === ME.id);
+const canDeleteT = t => isMgrRole() || t.cb === ME.id;
+const taskById = id => db.tasks.find(x => sameId(x.id, id));
+const replaceTask = t => { db.tasks = db.tasks.some(x => sameId(x.id, t.id)) ? db.tasks.map(x => sameId(x.id, t.id) ? t : x) : [t, ...db.tasks]; };
+const dropTask = id => { db.tasks = db.tasks.filter(x => !sameId(x.id, id)); };
+const taskUrl = (tid, pid) => `/api/tasks/${tid}/photos/${pid}`;
+const TF = { who: 'all', shop: 'all', ready: false, open: { late: true, today: true, future: true, done: false } };
+
+// ჩანართის ნიშანი: ჩემი ღია დავალებების რაოდენობა; წითელია, თუ რომელიმე ვადაგადაცილებულია
+function updateTaskBadge() {
+  const b = $('#tasks-badge'); if (!b || !ME) return;
+  const mine = db.tasks.filter(t => t.assigneeId === ME.id && t.status !== 'done');
+  const late = mine.filter(t => t.dueAt && Date.parse(t.dueAt) < Date.now()).length;
+  b.hidden = !mine.length; b.textContent = mine.length > 99 ? '99+' : String(mine.length); b.classList.toggle('late', late > 0);
+  const tab = $('.tab[data-view=tasks]');
+  if (tab) tab.setAttribute('aria-label', mine.length ? `დავალებები: ღია ${mine.length}${late ? `, ვადაგადაცილებული ${late}` : ''}` : 'დავალებები');
+}
+setInterval(() => { if (ME) updateTaskBadge(); }, 60000);   // ვადა გადაცდა → ნიშანი წითლდება
+function ensureTasksUI() {
+  if (TF.ready) return;
+  TF.ready = true;
+  TF.who = isMgrRole() ? 'all' : 'mine';                          // თანამშრომელს თავიდან მისი დავალებები ჩანს
+  TF.shop = ME && ME.shop !== 'both' ? ME.shop : 'all';           // მაღაზიის ფილტრი — თანამშრომლის მაღაზია
+  const bind = (el, key, opts) => {
+    el.innerHTML = chipsHtml(opts, TF[key]);
+    el.addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; TF[key] = b.dataset.k; el.innerHTML = chipsHtml(opts, TF[key]); renderTasks(); });
+  };
+  bind($('#tf-who'), 'who', WHO_OPTS); bind($('#tf-shop'), 'shop', SHOP_OPTS);
+  const box = $('#tasks');
+  box.addEventListener('toggle', e => { const d = e.target.closest?.('.tgroup'); if (d) TF.open[d.dataset.g] = d.open; }, true);
+  box.addEventListener('click', e => {
+    const dn = e.target.closest('[data-done]'); if (dn) { toggleDone(dn.dataset.done); return; }
+    const c = e.target.closest('.tcard'); if (c) openTask(c.dataset.id);
+  });
+  $('#tasks-note').addEventListener('click', e => {
+    if (!e.target.closest('[data-showall]')) return;
+    TF.who = 'all'; $('#tf-who').innerHTML = chipsHtml(WHO_OPTS, 'all'); renderTasks();
+  });
+  $('#task-quick').addEventListener('submit', async e => {
+    e.preventDefault();
+    const inp = $('#tq-title'), title = inp.value.trim(); if (!title) { inp.focus(); return; }
+    inp.value = '';
+    const body = { title };
+    if (isMgrRole() && TF.who === 'mine') body.assigneeId = ME.id;
+    if (TF.shop !== 'all') body.shop = TF.shop;
+    try { const { task } = await api('tasks', { method: 'POST', body }); replaceTask(task); refreshTaskViews(); toast('დავალება დაემატა.'); }
+    catch (err) { inp.value = title; toast(err.message); }
+  });
+  $('#tq-more').addEventListener('click', () => openTaskForm(null, { title: $('#tq-title').value.trim() }));
+  setInterval(() => { updateTaskBadge(); if (document.body.dataset.view === 'tasks' && !document.hidden) { maybeSync(15000); renderTasks(); } }, 30000);
+}
+function taskGroups() {
+  const now = new Date(), today = toDateInput(now), g = { late: [], today: [], future: [], done: [] };
+  for (const t of db.tasks) {
+    if (TF.who === 'mine' && t.assigneeId !== ME.id) continue;
+    if (TF.shop !== 'all' && t.shop && t.shop !== TF.shop) continue;       // მაღაზიის გარეშე დავალებები ყველა ფილტრში ჩანს
+    if (t.status === 'done') g.done.push(t);
+    else if (t.dueAt && new Date(t.dueAt) < now) g.late.push(t);
+    else if (t.dueAt && toDateInput(new Date(t.dueAt)) !== today) g.future.push(t);
+    else g.today.push(t);                                                  // ვადის გარეშე დავალება „დღეს“ ჩანს
+  }
+  const open = (a, b) => PRIO_RANK[a.priority] - PRIO_RANK[b.priority] || String(a.dueAt || '9').localeCompare(String(b.dueAt || '9')) || b.id - a.id;
+  for (const k of ['late', 'today', 'future']) g[k].sort(open);
+  g.done.sort((a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || '')) || b.id - a.id);
+  return g;
+}
+const TGROUPS = [['late', 'ვადაგადაცილი'], ['today', 'დღეს'], ['future', 'მომავალი'], ['done', 'შესრულებული']];
+function tCard(t) {
+  const done = t.status === 'done', can = canChangeT(t);
+  return `<article class="tcard${done ? ' done' : ''} pr-${t.priority}" data-id="${t.id}">
+    <button type="button" class="tchk" data-done="${t.id}" aria-label="${done ? 'თავიდან გახსნა' : 'შესრულებულად მონიშვნა'}" aria-pressed="${done}"${can ? '' : ' disabled'}><svg class="ic"><use href="#i-check"/></svg></button>
+    <div class="tc-main">
+      <div class="tc-title">${esc(t.title)}</div>
+      <div class="tc-meta">
+        ${t.priority !== 'normal' ? `<span class="prio ${t.priority}">${PRIO_KA[t.priority]}</span>` : ''}
+        ${t.status === 'doing' ? '<span class="st st-doing">მუშავდება</span>' : ''}
+        ${dueChip(t)}
+        ${t.assigneeName ? `<span class="asg">${avatar(t.assigneeName, t.assigneeId)}${esc(t.assigneeName)}</span>` : '<span class="asg none">ნებისმიერი</span>'}
+        ${t.shop ? `<span class="shop-b">${esc(shopLabel(t.shop))}</span>` : ''}
+        ${t.photoRequired ? `<span class="mini${t.photos ? ' ok' : ''}" title="ფოტო სავალდებულოა"><svg class="ic"><use href="#i-cam"/></svg>${t.photos ? t.photos : ''}</span>` : (t.photos ? `<span class="mini"><svg class="ic"><use href="#i-cam"/></svg>${t.photos}</span>` : '')}
+        ${t.comments ? `<span class="mini"><svg class="ic"><use href="#i-note"/></svg>${t.comments}</span>` : ''}
+        ${t.orderId ? `<span class="mini">შეკვეთა${t.orderNumber != null ? ' №' + t.orderNumber : ''}</span>` : ''}
+        ${done && t.doneByName ? `<span class="mini">შეასრულა: ${esc(t.doneByName)}</span>` : ''}
+      </div>
+    </div>
+  </article>`;
+}
+function renderTasks() {
+  ensureTasksUI(); updateTaskBadge();
+  const g = taskGroups(), box = $('#tasks');
+  const total = TGROUPS.reduce((s, [k]) => s + g[k].length, 0);
+  box.innerHTML = total ? TGROUPS.filter(([k]) => g[k].length).map(([k, title]) =>
+    `<details class="tgroup g-${k}" data-g="${k}"${TF.open[k] ? ' open' : ''}><summary><h3>${title}</h3><span class="cnt">${g[k].length}</span></summary><div class="tlist">${g[k].map(tCard).join('')}</div></details>`).join('')
+    : `<p class="muted-card">${TF.who === 'mine' ? 'შენი დავალება ჯერ არ არის.' : 'დავალება ჯერ არ არის.'}</p>`.replace('შენი', 'თქვენი');
+  const free = TF.who === 'mine' ? db.tasks.filter(t => t.status !== 'done' && t.assigneeId == null && shopFits(t) && (TF.shop === 'all' || !t.shop || t.shop === TF.shop)).length : 0;
+  const note = $('#tasks-note'); note.hidden = !free;
+  if (free) note.innerHTML = `თავისუფალი დავალება, რომლის აღებაც შეგიძლიათ: ${free}. <button type="button" class="link" data-showall>ყველას ჩვენება</button>`;
+}
+function refreshTaskViews() {
+  updateTaskBadge();
+  if (document.body.dataset.view === 'tasks') renderTasks();
+  if ($('#dlg-task').open) renderTaskDialog();
+}
+
+// ცვლილება (სტატუსი / „ავიღებ“ / „მოვიხსენი“): სია მაშინვე იცვლება, შეცდომისას ბრუნდება
+async function setTask(id, patch) {
+  const t = taskById(id); if (!t) return false;
+  const prev = { ...t };
+  if (patch.status !== undefined) {
+    t.status = patch.status;
+    if (patch.status === 'done') { t.doneBy = ME.id; t.doneByName = ME.name; t.doneAt = new Date().toISOString(); } else { t.doneBy = null; t.doneByName = null; t.doneAt = null; }
+    if (patch.status === 'doing' && t.assigneeId == null && !isMgrRole() && patch.assigneeId === undefined) { t.assigneeId = ME.id; t.assigneeName = ME.name; }
+  }
+  if (patch.assigneeId !== undefined) { t.assigneeId = patch.assigneeId; t.assigneeName = patch.assigneeId == null ? null : (db.team.find(m => m.id === patch.assigneeId)?.name || (patch.assigneeId === ME.id ? ME.name : null)); }
+  refreshTaskViews();
+  let ok = false;
+  try {
+    const { task } = await api(`tasks/${id}`, { method: 'PATCH', body: patch });
+    replaceTask(task); ok = true;
+    toast(patch.status === 'done' ? 'დავალება შესრულებულია.' : patch.status !== undefined ? `სტატუსი: ${T_STATUS_KA[task.status]}.` : patch.assigneeId == null ? 'შემსრულებელი მოიხსნა.' : `შემსრულებელი: ${task.assigneeName}.`);
+  } catch (err) {
+    Object.assign(t, prev); toast(err.message);
+    if (err.status === 404) { dropTask(id); if ($('#dlg-task').open && sameId(TD.id, id)) $('#dlg-task').close(); }
+  }
+  refreshTaskViews();
+  return ok;
+}
+function toggleDone(id) {
+  const t = taskById(id); if (!t) return;
+  if (t.status === 'done') { setTask(id, { status: 'todo' }); return; }
+  if (t.photoRequired && !t.photos) { askProof(id, true); return; }
+  setTask(id, { status: 'done' });
+}
+
+/* ---------- ფოტოები ---------- */
+// ბრაუზერში ფოტოს წინასწარ ვამცირებთ (გრძელი გვერდი ≤ 1600 px, JPEG): მობილურ ინტერნეტზე სწრაფად იტვირთება; ვერ გაიხსნა → ორიგინალი იგზავნება
+async function prepPhoto(file) {
+  const type = guessType(file) || 'image/jpeg', name = file.name || 'photo.jpg';
+  if (!type.startsWith('image/') || /svg|xml/.test(type)) throw new Error('ეს ფაილი ფოტო არ არის.');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImg(url), w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, 1600 / Math.max(w, h));
+    if (k < 1 || file.size > 1.5 * 1024 * 1024 || /hei[cf]/.test(type)) {
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+      if (blob) return { blob, type: 'image/jpeg', name: name.replace(/\.[^.]+$/, '') + '.jpg', w: c.width, h: c.height };
+    }
+    return { blob: file, type, name, w, h };
+  } catch {
+    if (file.size > 25 * 1024 * 1024) throw new Error('ფოტო ძალიან დიდია (მაქსიმუმ 25 MB).');
+    return { blob: file, type, name, w: null, h: null };
+  } finally { URL.revokeObjectURL(url); }
+}
+async function sendTaskPhoto(id, file, commentId) {
+  const p = await prepPhoto(file);
+  const q = new URLSearchParams({ name: p.name, type: p.type, w: p.w || '', h: p.h || '' }); if (commentId) q.set('commentId', commentId);
+  return (await xhrSend('POST', `/api/tasks/${id}/photos?${q}`, p.blob, { 'content-type': p.type })).photo;
+}
+async function uploadTaskPhotos(id, files, commentId) {
+  const ok = [];
+  toast(files.length > 1 ? 'ფოტოები იტვირთება…' : 'ფოტო იტვირთება…');
+  for (const f of files) { try { ok.push(await sendTaskPhoto(id, f, commentId)); } catch (e) { toast(e.message); } }
+  const t = taskById(id); if (t) { t.photos = (t.photos || 0) + ok.length; refreshTaskViews(); }
+  return ok;
+}
+let PROOF = null;   // { id, thenDone }
+function askProof(id, thenDone) {
+  PROOF = { id, thenDone };
+  if (thenDone) toast('ამ დავალებას ფოტო სჭირდება. გადაიღეთ ან აირჩიეთ ფოტო.');
+  $('#task-photo-input').click();
+}
+$('#task-photo-input').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = ''; const p = PROOF; PROOF = null;
+  if (!p || !files.length) return;
+  const ok = await uploadTaskPhotos(p.id, files);
+  if ($('#dlg-task').open && sameId(TD.id, p.id)) loadTaskDetail();
+  if (ok.length) { if (p.thenDone) await setTask(p.id, { status: 'done' }); else toast(ok.length > 1 ? 'ფოტოები დაემატა.' : 'ფოტო დაემატა.'); }
+};
+const showPhoto = url => { $('#ph-img').src = url; $('#dlg-photo').showModal(); };
+$('#dlg-photo').addEventListener('click', e => { if (e.target === $('#dlg-photo') || e.target === $('.ph-box', $('#dlg-photo'))) $('#dlg-photo').close(); });
+$('#dlg-photo').addEventListener('close', () => { $('#ph-img').removeAttribute('src'); });
+
+/* ---------- დავალების დეტალები, კომენტარები ---------- */
+const TD = { id: null, photos: [], comments: [], loaded: false, pend: [] };
+const photoThumbs = (tid, list) => list.map(p => `<button type="button" class="pth" data-photo="${p.id}" aria-label="ფოტოს გახსნა"><img loading="lazy" decoding="async" alt="" src="${taskUrl(tid, p.id)}"></button>`).join('');
+function openTask(id) {
+  const t = taskById(id); if (!t) return;
+  TD.id = t.id; TD.photos = []; TD.comments = []; TD.loaded = false; clearPending();
+  $('#td-ctext').value = ''; $('#td-ctext').style.height = '';
+  renderTaskDialog(); $('#dlg-task').showModal(); loadTaskDetail();
+}
+async function loadTaskDetail() {
+  const id = TD.id;
+  try {
+    const d = await apiRaw(`tasks/${id}`, 'GET');
+    if (id !== TD.id) return;
+    TD.photos = d.photos; TD.comments = d.comments; TD.loaded = true; replaceTask(d.task); updateTaskBadge();
+    if (document.body.dataset.view === 'tasks') renderTasks();
+  } catch (e) {
+    if (id !== TD.id) return;
+    if (e.status === 404) { dropTask(id); toast(e.message); $('#dlg-task').close(); refreshTaskViews(); return; }
+    TD.loaded = true; toast(e.message);
+  }
+  renderTaskDialog();
+}
+function renderTaskDialog() {
+  const t = taskById(TD.id);
+  if (!t) { $('#dlg-task').close(); return; }
+  $('#td-title').textContent = t.title;
+  const can = canChangeT(t), mgr = isMgrRole(), mine = t.assigneeId === ME.id;
+  const direct = TD.photos.filter(p => !p.commentId);
+  const asgSel = `<select id="td-asg" aria-label="შემსრულებელი"><option value="">ნებისმიერი${t.shop ? ' (მაღაზიაში)' : ''}</option>${db.team.map(m => `<option value="${m.id}"${m.id === t.assigneeId ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}${t.assigneeId && !db.team.some(m => m.id === t.assigneeId) ? `<option value="${t.assigneeId}" selected>${esc(t.assigneeName || '—')}</option>` : ''}</select>`;
+  const asgView = t.assigneeName ? `<span class="asg">${avatar(t.assigneeName, t.assigneeId)}${esc(t.assigneeName)}</span>` : '<span class="asg none">ნებისმიერი</span>';
+  const canTake = !mgr && can && !mine && t.assigneeId == null, canRelease = !mgr && mine;
+  const ord = t.orderId ? db.orders.find(o => sameId(o.id, t.orderId)) : null;
+  $('#td-main').innerHTML = `
+    <div class="od-top"><span class="st st-${t.status}">${T_STATUS_KA[t.status]}</span>${t.priority !== 'normal' ? `<span class="prio ${t.priority}">${PRIO_KA[t.priority]}</span>` : ''}${dueChip(t)}${t.shop ? `<span class="shop-b">${esc(shopLabel(t.shop))}</span>` : ''}</div>
+    ${t.description ? `<div class="note"><svg class="ic"><use href="#i-note"/></svg><span>${esc(t.description)}</span></div>` : ''}
+    <div class="meta">
+      ${t.cbn ? `<span class="who"><svg class="ic"><use href="#i-user"/></svg>დაამატა: ${esc(t.cbn)}</span>` : ''}
+      ${t.orderId ? (ord ? `<button type="button" class="link" data-order="${t.orderId}">შეკვეთა ${numLabel(ord)}</button>` : `<span>შეკვეთა${t.orderNumber != null ? ' №' + t.orderNumber : ''}</span>`) : ''}
+      ${t.status === 'done' && t.doneByName ? `<span class="who">შეასრულა: ${esc(t.doneByName)}${t.doneAt ? ', ' + fmtWhen(t.doneAt) : ''}</span>` : ''}
+    </div>
+    ${t.photoRequired ? `<div class="proof ${t.photos ? 'ok' : ''}"><svg class="ic"><use href="#i-cam"/></svg><span>${t.photos ? 'ფოტო დართულია — დავალების დასრულება შეიძლება.' : 'ფოტო სავალდებულოა: ფოტოს გარეშე დავალებას ვერ მონიშნავთ შესრულებულად.'}</span></div>` : ''}
+    ${can ? `<div class="td-actions">${t.status === 'done'
+      ? '<button type="button" class="btn ghost full" data-reopen>თავიდან გახსნა</button>'
+      : `<button type="button" class="btn primary full" data-complete><svg class="ic"><use href="#i-check"/></svg>შესრულებულია</button>`}</div>
+    <div class="od-sec">სტატუსი</div>
+    <div class="od-status">${['todo', 'doing', 'done'].map(s => `<button type="button" class="stb st-${s}${s === t.status ? ' on' : ''}" data-st="${s}"${s === t.status ? ' disabled' : ''}>${T_STATUS_KA[s]}</button>`).join('')}</div>` : ''}
+    <div class="od-sec">შემსრულებელი</div>
+    ${mgr ? asgSel : `<div class="od-asg">${asgView}${canTake ? '<button type="button" class="btn ghost sm" data-take>ავიღებ</button>' : ''}${canRelease ? '<button type="button" class="btn ghost sm" data-release>მოვიხსენი</button>' : ''}</div>`}
+    <div class="od-sec">ფოტოები${direct.length ? ` · ${direct.length}` : ''}</div>
+    ${direct.length ? `<div class="pgrid">${photoThumbs(t.id, direct)}</div>` : '<p class="meta">ფოტო ჯერ არ არის დართული.</p>'}
+    ${can ? '<button type="button" class="btn ghost sm" data-addphoto><svg class="ic"><use href="#i-cam"/></svg>ფოტოს დამატება</button>' : ''}
+    ${canEditT(t) || canDeleteT(t) ? `<div class="td-foot">${canEditT(t) ? '<button type="button" class="btn ghost sm" data-edit-task><svg class="ic"><use href="#i-edit"/></svg>რედაქტირება</button>' : ''}${canDeleteT(t) ? '<button type="button" class="btn danger sm" data-del-task><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button>' : ''}</div>` : ''}`;
+  $('#td-comments').innerHTML = !TD.loaded ? '<li class="meta">იტვირთება…</li>' : TD.comments.length ? TD.comments.map(c => {
+    const ph = TD.photos.filter(p => p.commentId === c.id);
+    return `<li data-cid="${c.id}"><div class="c-h">${avatar(c.by || '?', c.userId)}<b>${esc(c.by || '—')}</b><small>${fmtWhen(c.at)}</small>${c.userId === ME.id || isMgrRole() ? `<button type="button" class="c-del" data-cdel="${c.id}" aria-label="კომენტარის წაშლა"><svg class="ic"><use href="#i-x"/></svg></button>` : ''}</div>${c.text ? `<div class="c-t">${esc(c.text)}</div>` : ''}${ph.length ? `<div class="pgrid sm">${photoThumbs(t.id, ph)}</div>` : ''}</li>`;
+  }).join('') : '<li class="meta">კომენტარი ჯერ არ არის.</li>';
+}
+$('#td-main').addEventListener('click', async e => {
+  const t = taskById(TD.id); if (!t) return;
+  const b = n => e.target.closest(n);
+  if (b('[data-complete]')) { toggleDone(t.id); }
+  else if (b('[data-reopen]')) setTask(t.id, { status: 'todo' });
+  else if (b('[data-st]') && !b('[data-st]').disabled) { const s = b('[data-st]').dataset.st; if (s === 'done') toggleDone(t.id); else setTask(t.id, { status: s }); }
+  else if (b('[data-take]')) setTask(t.id, { assigneeId: ME.id });
+  else if (b('[data-release]')) setTask(t.id, { assigneeId: null });
+  else if (b('[data-addphoto]')) askProof(t.id, false);
+  else if (b('[data-photo]')) showPhoto(taskUrl(t.id, b('[data-photo]').dataset.photo));
+  else if (b('[data-order]')) { $('#dlg-task').close(); openOrder(b('[data-order]').dataset.order); }
+  else if (b('[data-edit-task]')) { $('#dlg-task').close(); openTaskForm(t); }
+  else if (b('[data-del-task]')) {
+    if (!confirm(`წავშალოთ დავალება „${t.title}“? კომენტარები და ფოტოებიც წაიშლება.`)) return;
+    const id = t.id;
+    try { await api(`tasks/${id}`, { method: 'DELETE' }); dropTask(id); $('#dlg-task').close(); refreshTaskViews(); toast('დავალება წაიშალა.'); }
+    catch (err) { toast(err.message); if (err.status === 404) { dropTask(id); $('#dlg-task').close(); refreshTaskViews(); } }
+  }
+});
+$('#td-main').addEventListener('change', e => { if (e.target.id === 'td-asg') setTask(TD.id, { assigneeId: e.target.value ? Number(e.target.value) : null }); });
+$('#td-comments').addEventListener('click', async e => {
+  const ph = e.target.closest('[data-photo]'); if (ph) { showPhoto(taskUrl(TD.id, ph.dataset.photo)); return; }
+  const d = e.target.closest('[data-cdel]'); if (!d) return;
+  if (!confirm('წავშალოთ კომენტარი?')) return;
+  try { await api(`tasks/${TD.id}/comments/${d.dataset.cdel}`, { method: 'DELETE' }); await loadTaskDetail(); }
+  catch (err) { toast(err.message); }
+});
+// კომენტარის ფორმა: ტექსტი და/ან ფოტოები
+function clearPending() { TD.pend.forEach(p => URL.revokeObjectURL(p.url)); TD.pend = []; renderPending(); }
+function renderPending() {
+  const box = $('#td-cprev'); box.hidden = !TD.pend.length;
+  box.innerHTML = TD.pend.map((p, i) => `<span class="pv"><img alt="" src="${p.url}"><button type="button" data-rm="${i}" aria-label="ფოტოს მოხსნა"><svg class="ic"><use href="#i-x"/></svg></button></span>`).join('');
+}
+$('#td-cphoto').onclick = () => $('#td-cinput').click();
+$('#td-cinput').onchange = e => { for (const f of e.target.files) TD.pend.push({ file: f, url: URL.createObjectURL(f) }); e.target.value = ''; renderPending(); };
+$('#td-cprev').addEventListener('click', e => { const r = e.target.closest('[data-rm]'); if (!r) return; const [p] = TD.pend.splice(Number(r.dataset.rm), 1); URL.revokeObjectURL(p.url); renderPending(); });
+$('#td-ctext').addEventListener('input', e => { const el = e.target; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 120) + 'px'; });
+$('#td-cform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const text = $('#td-ctext').value.trim(), files = TD.pend.map(p => p.file), id = TD.id;
+  if (!text && !files.length) return;
+  const btn = $('#td-csend'); btn.disabled = true;
+  try {
+    const { comment } = await api(`tasks/${id}/comments`, { method: 'POST', body: { text, withPhotos: files.length > 0 } });
+    if (files.length) {
+      const ok = await uploadTaskPhotos(id, files, comment.id);
+      if (!ok.length && !text) { await api(`tasks/${id}/comments/${comment.id}`, { method: 'DELETE' }).catch(() => {}); toast('ფოტო ვერ აიტვირთა, კომენტარი არ დაემატა.'); return; }
+    }
+    $('#td-ctext').value = ''; $('#td-ctext').style.height = ''; clearPending();
+    if (id === TD.id) await loadTaskDetail();
+  } catch (err) { toast(err.message); } finally { btn.disabled = false; }
+});
+$('#dlg-task').addEventListener('close', () => { TD.id = null; clearPending(); });
+
+/* ---------- დავალების ფორმა ---------- */
+let editingTask = null;
+const orderOpt = o => `<option value="${o.id}">${esc(o.number != null ? '№' + o.number : 'უნომრო')} · ${esc(fmtDate(o.date))} · ${esc(STATUS_KA[o.status] || '')}</option>`;
+function openTaskForm(t, pre = {}) {
+  editingTask = t || null;
+  $('#tf-title').textContent = t ? 'დავალების რედაქტირება' : 'ახალი დავალება';
+  $('#tfm-title').value = t ? t.title : (pre.title || '');
+  $('#tfm-desc').value = t ? t.description : '';
+  $('#tfm-shop').value = t ? (t.shop || '') : (TF.shop !== 'all' ? TF.shop : (ME.shop !== 'both' && !isMgrRole() ? ME.shop : ''));
+  $('#tfm-due').value = t ? toLocalInput(t.dueAt) : '';
+  $('#tfm-prio').value = t ? t.priority : 'normal';
+  $('#tfm-photo').checked = t ? t.photoRequired : false;
+  const asg = $('#tfm-asg');
+  if (isMgrRole()) {
+    const list = db.team.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+    const extra = t && t.assigneeId && !db.team.some(m => m.id === t.assigneeId) ? `<option value="${t.assigneeId}">${esc(t.assigneeName || '—')}</option>` : '';
+    asg.innerHTML = `<option value="">ნებისმიერი (მაღაზიაში)</option>${list}${extra}`;
+    asg.value = t ? (t.assigneeId == null ? '' : String(t.assigneeId)) : (TF.who === 'mine' ? String(ME.id) : '');
+    asg.disabled = false;
+  } else { asg.innerHTML = `<option value="${ME.id}">მე (${esc(ME.name)})</option>`; asg.value = String(ME.id); asg.disabled = true; }
+  const ord = $('#tfm-order'), cur = t?.orderId;
+  const list = db.orders.filter(o => !isFinal(o.status)).concat(db.orders.filter(o => isFinal(o.status)).slice(0, 30));
+  if (cur && !list.some(o => sameId(o.id, cur))) { const o = db.orders.find(x => sameId(x.id, cur)); if (o) list.push(o); }
+  ord.innerHTML = '<option value="">არ არის</option>' + list.map(orderOpt).join('') + (cur && !list.some(o => sameId(o.id, cur)) ? `<option value="${cur}">შეკვეთა${t.orderNumber != null ? ' №' + t.orderNumber : ''}</option>` : '');
+  ord.value = cur ? String(cur) : '';
+  $('#tfm-err').textContent = '';
+  $('#dlg-taskform').showModal();
+  if (!t) $('#tfm-title').focus();
+}
+$('#task-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const title = $('#tfm-title').value.trim(), err = $('#tfm-err');
+  if (!title) { err.textContent = 'ჩაწერეთ დავალების სათაური.'; $('#tfm-title').focus(); return; }
+  const body = { title, description: $('#tfm-desc').value.trim(), shop: $('#tfm-shop').value || null, dueAt: fromLocalInput($('#tfm-due').value), priority: $('#tfm-prio').value,
+    photoRequired: $('#tfm-photo').checked, orderId: $('#tfm-order').value ? Number($('#tfm-order').value) : null };
+  if (isMgrRole()) body.assigneeId = $('#tfm-asg').value ? Number($('#tfm-asg').value) : null;
+  const btn = $('#tfm-save'); btn.disabled = true; err.textContent = '';
+  try {
+    const { task } = await api(editingTask ? `tasks/${editingTask.id}` : 'tasks', { method: editingTask ? 'PUT' : 'POST', body });
+    replaceTask(task); $('#dlg-taskform').close(); refreshTaskViews();
+    if (editingTask && document.body.dataset.view === 'tasks') { /* სია უკვე განახლდა */ }
+    toast(editingTask ? 'დავალება განახლდა.' : 'დავალება დაემატა.');
+    if (!editingTask) $('#tq-title').value = '';
+  } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
+});
+
 /* ---------- შეჯამება ---------- */
 function flowerTotals(records) {
   const totals = new Map();
@@ -1244,7 +1600,8 @@ function applyRole() {
   $('#btn-account').title = `${ME.name} · ${meta}`;
   $('#btn-staff').hidden = !can.users; $('#btn-acct-staff').hidden = !can.users;
   // ჩანართები: კურიერს მხოლოდ შეკვეთები (ნახვა)
-  $$('.tab').forEach(t => { t.hidden = (t.dataset.view === 'media' && !can.media) || ((t.dataset.view === 'writeoff' || t.dataset.view === 'summary') && !can.writeoffs); });
+  $$('.tab').forEach(t => { t.hidden = t.dataset.view === 'more' && !can.media && !can.writeoffs; });
+  updateTaskBadge();
   $('.tabbar').hidden = $$('.tab:not([hidden])').length < 2;
   $('#order-form').hidden = !can.write;
   const cur = document.body.dataset.view;

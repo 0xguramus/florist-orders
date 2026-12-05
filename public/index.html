@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=16">
-<script src="/app.js?v=16" defer></script>
-<script src="/install.js?v=16" defer></script>
+<link rel="stylesheet" href="/style.css?v=17">
+<script src="/app.js?v=17" defer></script>
+<script src="/install.js?v=17" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -49,6 +49,10 @@
   <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
   <symbol id="i-board" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="5" height="15" rx="1.8"/><rect x="10" y="4.5" width="5" height="9.5" rx="1.8"/><rect x="16.5" y="4.5" width="4" height="12" rx="1.8"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-task" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4.5"/><path d="M8.5 12.3l2.5 2.5 4.6-5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H8l1.3-2h5.4L16 6h1.5A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.4"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-7-6 15-2.6-6.2z"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.6-3.6 3.4-5.6 7-5.6s6.4 2 7 5.6"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.5-3.3 3-5 6-5s5.5 1.7 6 5"/><path d="M15.6 5.6a3.2 3.2 0 0 1 0 5.8M17.5 14.7c2 .5 3.2 2 3.5 4.8"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2"/></symbol>
@@ -147,6 +151,19 @@
   </section>
 
   <!-- დაფა -->
+  <section id="view-tasks" class="view">
+    <h2>დავალებები</h2>
+    <form class="qadd" id="task-quick" autocomplete="off">
+      <input id="tq-title" type="text" maxlength="200" placeholder="ახალი დავალება…" enterkeyhint="done" aria-label="ახალი დავალება">
+      <button type="submit" class="btn primary" aria-label="დამატება"><svg class="ic"><use href="#i-plus"/></svg></button>
+      <button type="button" class="btn ghost" id="tq-more" aria-label="დეტალებით" title="დეტალებით"><svg class="ic"><use href="#i-tune"/></svg></button>
+    </form>
+    <div class="chips bf" id="tf-who" role="tablist" aria-label="ვისი"></div>
+    <div class="chips bf" id="tf-shop" role="tablist" aria-label="მაღაზია"></div>
+    <p class="board-note" id="tasks-note" hidden></p>
+    <div id="tasks"></div>
+  </section>
+
   <section id="view-board" class="view">
     <h2>დაფა</h2>
     <div class="chips bf" id="bf-who" role="tablist" aria-label="ვისი"></div>
@@ -248,10 +265,81 @@
 <nav class="tabbar" aria-label="ნავიგაცია">
   <button class="tab active" data-view="orders"><svg class="ic"><use href="#i-list"/></svg><span>შეკვეთები</span></button>
   <button class="tab" data-view="board"><svg class="ic"><use href="#i-board"/></svg><span>დაფა</span></button>
-  <button class="tab" data-view="writeoff"><svg class="ic"><use href="#i-waste"/></svg><span>ჩამოწერები</span></button>
-  <button class="tab" data-view="media"><svg class="ic"><use href="#i-media"/></svg><span>საცავი</span></button>
-  <button class="tab" data-view="summary"><svg class="ic"><use href="#i-chart"/></svg><span>შეჯამება</span></button>
+  <button class="tab" data-view="tasks"><span class="tab-ic"><svg class="ic"><use href="#i-task"/></svg><b class="tab-badge" id="tasks-badge" hidden></b></span><span>დავალებები</span></button>
+  <button class="tab" data-view="more" aria-haspopup="dialog"><svg class="ic"><use href="#i-more"/></svg><span>მეტი</span></button>
 </nav>
+
+<!-- „მეტი“: ქვედა პანელზე ადგილის დასაზოგად ნაკლებად ხშირი განყოფილებები აქ არის -->
+<dialog id="dlg-more">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h3>მეტი</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="more-list">
+      <button type="button" data-go="writeoff"><svg class="ic"><use href="#i-waste"/></svg><span>ჩამოწერები</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
+      <button type="button" data-go="summary"><svg class="ic"><use href="#i-chart"/></svg><span>შეჯამება</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
+      <button type="button" data-go="media"><svg class="ic"><use href="#i-media"/></svg><span>საცავი</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
+    </div>
+  </div>
+</dialog>
+
+<!-- დავალების დეტალები -->
+<dialog id="dlg-task">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h3 id="td-title">დავალება</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div id="td-main"></div>
+    <div class="od-sec">კომენტარები</div>
+    <ul class="comments" id="td-comments"></ul>
+    <form class="cform" id="td-cform" autocomplete="off">
+      <div class="prev" id="td-cprev" hidden></div>
+      <div class="crow">
+        <textarea id="td-ctext" rows="1" maxlength="2000" placeholder="დაწერეთ კომენტარი…" aria-label="კომენტარი"></textarea>
+        <button type="button" class="icon-btn lg" id="td-cphoto" aria-label="ფოტოს დამატება"><svg class="ic"><use href="#i-cam"/></svg></button>
+        <button type="submit" class="icon-btn lg send" id="td-csend" aria-label="გაგზავნა"><svg class="ic"><use href="#i-send"/></svg></button>
+      </div>
+      <input id="td-cinput" type="file" accept="image/*" multiple hidden>
+    </form>
+  </div>
+</dialog>
+<input id="task-photo-input" type="file" accept="image/*" multiple hidden>
+
+<!-- დავალების შექმნა/რედაქტირება -->
+<dialog id="dlg-taskform">
+  <form class="dlg" id="task-form" autocomplete="off" novalidate>
+    <div class="dlg-h">
+      <h3 id="tf-title">ახალი დავალება</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <label>სათაური<input id="tfm-title" type="text" maxlength="200" placeholder="მაგ., ვიტრინის მორთვა" required></label>
+    <label>აღწერა <span class="opt">არასავალდებულო</span><textarea id="tfm-desc" rows="3" maxlength="2000" placeholder="დეტალები…"></textarea></label>
+    <label>შემსრულებელი<select id="tfm-asg"></select></label>
+    <label>მაღაზია
+      <select id="tfm-shop"><option value="">ორივე მაღაზია</option><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
+    </label>
+    <label>ვადა <span class="opt">არასავალდებულო</span><input id="tfm-due" type="datetime-local"></label>
+    <label>პრიორიტეტი
+      <select id="tfm-prio"><option value="normal">ჩვეულებრივი</option><option value="important">მნიშვნელოვანი</option><option value="urgent">სასწრაფო</option></select>
+    </label>
+    <label>შეკვეთა <span class="opt">არასავალდებულო</span><select id="tfm-order"></select></label>
+    <label class="chk"><input id="tfm-photo" type="checkbox"><span class="box"></span><span>ფოტო სავალდებულოა <small class="hint">ფოტოს გარეშე დავალებას ვერ მონიშნავენ შესრულებულად.</small></span></label>
+    <small class="err" id="tfm-err"></small>
+    <div class="actions">
+      <button type="button" class="btn ghost" data-close>გაუქმება</button>
+      <button type="submit" class="btn primary full" id="tfm-save">შენახვა</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-photo">
+  <div class="ph-box">
+    <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    <img id="ph-img" alt="">
+  </div>
+</dialog>
 
 <!-- ყვავილების სია -->
 <dialog id="dlg-flowers">

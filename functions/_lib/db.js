@@ -25,6 +25,15 @@ const SCHEMA = [
   // v7: შეკვეთების დაფა. ისტორია: ვინ, როდის და რა შეცვალა (kind: status | assignee | due | shop; old_val/new_val — ტექსტი, შემსრულებელი სახელით).
   `CREATE TABLE IF NOT EXISTS order_history (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, kind TEXT NOT NULL, old_val TEXT, new_val TEXT, user_id INTEGER REFERENCES users(id), at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_history(order_id, id)`,
+  // v8: დავალებები. ბმული შეკვეთაზე — ON DELETE SET NULL (შეკვეთის წაშლა დავალებას არ შლის). ფოტოები media ცხრილშია (R2), task_media მათ მიაბამს დავალებას/კომენტარს.
+  `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', assignee_id INTEGER REFERENCES users(id), shop TEXT CHECK (shop IN ('mono','friends')), due_at TEXT, priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','important','urgent')), status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo','doing','done')), photo_required INTEGER NOT NULL DEFAULT 0, order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL, created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id), completed_by INTEGER REFERENCES users(id), completed_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, due_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_tasks_order ON tasks(order_id)`,
+  `CREATE TABLE IF NOT EXISTS task_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, user_id INTEGER REFERENCES users(id), body TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE INDEX IF NOT EXISTS idx_task_comments_task ON task_comments(task_id, id)`,
+  `CREATE TABLE IF NOT EXISTS task_media (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, comment_id INTEGER REFERENCES task_comments(id) ON DELETE CASCADE, media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE)`,
+  `CREATE INDEX IF NOT EXISTS idx_task_media_task ON task_media(task_id)`,
   `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, login TEXT NOT NULL UNIQUE, pw_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner','manager','florist','courier')), shop TEXT NOT NULL DEFAULT 'both' CHECK (shop IN ('mono','friends','both')), active INTEGER NOT NULL DEFAULT 1, session_ver INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 
@@ -54,7 +63,7 @@ async function seedOwner(db, env) {
 }
 
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '7';
+export const SCHEMA_VERSION = '8';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {
@@ -150,6 +159,20 @@ export const orderOut = ({ assignee_id, assignee_name, due_at, ...r }) =>
   ({ ...attrib(r), assigneeId: assignee_id ?? null, assigneeName: assignee_name ?? null, dueAt: due_at ?? null });
 // კურიერი ხედავს მხოლოდ მზა და გაგზავნილ შეკვეთებს
 export const COURIER_VISIBLE = `o.status IN ('ready','shipped')`;
+// დავალებები (v8). status: todo | doing | done; priority: normal | important | urgent. დრო: due_at — ISO UTC; completed_at/created_at — D1 datetime (UTC) → ISO.
+export const TASK_SELECT = `SELECT t.id, t.title, t.description, t.assignee_id, au.name AS assignee_name, t.shop, t.due_at, t.priority, t.status, t.photo_required,
+  t.order_id, o.number AS order_number, t.created_by, cu.name AS created_by_name, t.completed_by, xu.name AS completed_by_name, t.completed_at, t.created_at, t.updated_at,
+  (SELECT COUNT(*) FROM task_comments c WHERE c.task_id = t.id) AS comment_count, (SELECT COUNT(*) FROM task_media m WHERE m.task_id = t.id) AS photo_count
+  FROM tasks t LEFT JOIN users au ON au.id = t.assignee_id LEFT JOIN users cu ON cu.id = t.created_by LEFT JOIN users xu ON xu.id = t.completed_by LEFT JOIN orders o ON o.id = t.order_id`;
+const isoZ = v => v ? String(v).replace(' ', 'T') + 'Z' : null;
+export const taskOut = r => ({
+  id: r.id, title: r.title, description: r.description, assigneeId: r.assignee_id ?? null, assigneeName: r.assignee_name ?? null, shop: r.shop ?? null,
+  dueAt: r.due_at ?? null, priority: r.priority, status: r.status, photoRequired: !!r.photo_required, orderId: r.order_id ?? null, orderNumber: r.order_number ?? null,
+  cb: r.created_by ?? null, cbn: r.created_by_name ?? null, doneBy: r.completed_by ?? null, doneByName: r.completed_by_name ?? null, doneAt: isoZ(r.completed_at),
+  comments: r.comment_count ?? 0, photos: r.photo_count ?? 0, at: isoZ(r.created_at), upd: isoZ(r.updated_at),
+});
+// ღია დავალებები + ბოლო 30 დღეში შესრულებულები (ძველი შესრულებულები ბრაუზერს არ ეგზავნება)
+export const TASK_RECENT = `WHERE t.status != 'done' OR t.completed_at >= datetime('now', '-30 days')`;
 const WRITEOFF_SELECT = `SELECT o.id, o.date, o.reason, o.note, o.created_by, cu.name AS created_by_name, o.updated_by, uu.name AS updated_by_name
   FROM write_offs o LEFT JOIN users cu ON cu.id = o.created_by LEFT JOIN users uu ON uu.id = o.updated_by`;
 export const attrib = ({ created_by, created_by_name, updated_by, updated_by_name, ...r }) =>
@@ -267,9 +290,10 @@ export async function loadAll(db, role = 'owner') {
     db.prepare(`${ORDER_SELECT} ${role === 'courier' ? 'WHERE ' + COURIER_VISIBLE : ''} ORDER BY o.date DESC, o.number DESC, o.id DESC`),
     db.prepare('SELECT order_id, flower_id, flower_name, qty FROM order_items ORDER BY id'),
     ...(withWO ? [db.prepare(`${WRITEOFF_SELECT} ORDER BY o.date DESC, o.id DESC`), db.prepare('SELECT write_off_id, flower_id, flower_name, qty FROM write_off_items ORDER BY id')] : []),
+    db.prepare(`${TASK_SELECT} ${TASK_RECENT} ORDER BY t.id DESC`),
     db.prepare('SELECT id, name, role, shop FROM users WHERE active = 1 ORDER BY name'),   // შემსრულებლის არჩევა და ავატარები
   ]);
-  const [fl, or, oi] = res, wo = withWO ? res[3] : null, wi = withWO ? res[4] : null, team = res[res.length - 1];
+  const [fl, or, oi] = res, wo = withWO ? res[3] : null, wi = withWO ? res[4] : null, team = res[res.length - 1], tk = res[res.length - 2];
   const attach = (rows, items, key) => {
     const by = new Map(rows.map(r => [r.id, (r.items = [], r)]));
     for (const it of items) by.get(it[key])?.items.push({ flowerId: it.flower_id, name: it.flower_name, qty: it.qty });
@@ -279,6 +303,7 @@ export async function loadAll(db, role = 'owner') {
     flowers: fl.results,
     orders: attach(or.results.map(orderOut), oi.results, 'order_id'),
     writeoffs: withWO ? attach(wo.results.map(attrib), wi.results, 'write_off_id') : [],
+    tasks: tk.results.map(taskOut),
     team: team.results,
   };
 }

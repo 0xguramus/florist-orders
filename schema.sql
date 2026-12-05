@@ -92,3 +92,36 @@ CREATE TABLE IF NOT EXISTS order_history (
   at       TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_history(order_id, id);
+-- v8 (tasks): tasks / task_comments / task_media; photos live in the existing media table + R2 bucket MEDIA.
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  assignee_id INTEGER REFERENCES users(id),                          -- NULL = anyone in the shop
+  shop TEXT CHECK (shop IN ('mono','friends')),
+  due_at TEXT,                                                       -- ISO UTC
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','important','urgent')),
+  status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo','doing','done')),
+  photo_required INTEGER NOT NULL DEFAULT 0,
+  order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+  created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id),
+  completed_by INTEGER REFERENCES users(id), completed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, due_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_order ON tasks(order_id);
+CREATE TABLE IF NOT EXISTS task_comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id),
+  body TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_task_comments_task ON task_comments(task_id, id);
+CREATE TABLE IF NOT EXISTS task_media (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  comment_id INTEGER REFERENCES task_comments(id) ON DELETE CASCADE,  -- NULL = attached to the task itself
+  media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_task_media_task ON task_media(task_id);

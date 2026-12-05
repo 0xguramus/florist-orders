@@ -7,6 +7,7 @@
 //   owner   everything, including staff management (/api/users)
 //   manager everything except staff management
 //   florist create/edit orders, write-offs, media; add flowers; delete only records they created themselves
+//   tasks   everyone sees all tasks and comments; owner/manager create/assign/edit/delete anything; florist/courier create for themselves, change status of their own or unassigned-in-their-shop tasks, delete only their own
 //   courier sees only orders that are ready/shipped and may move them to shipped/delivered (PATCH, checked in _lib/orders.js); no write-offs, media, summary
 export const ROLES = ['owner', 'manager', 'florist', 'courier'];
 export const SHOPS = ['mono', 'friends', 'both'];
@@ -16,6 +17,7 @@ const WORK = { owner: 'any', manager: 'any', florist: 'any' };       // everyone
 const MGR = { owner: 'any', manager: 'any' };
 const DEL = { owner: 'any', manager: 'any', florist: 'own' };         // delete: florist only their own
 const OWNER = { owner: 'any' };
+const DELT = { owner: 'any', manager: 'any', florist: 'own', courier: 'own' };   // დავალების წაშლა: ყველა თავისას, მენეჯერი/მფლობელი ყველას
 
 const RULES = [
   ['GET', /^\/api\/me$/, ALL],
@@ -33,6 +35,19 @@ const RULES = [
   ['DELETE', /^\/api\/orders\/[^/]+$/, DEL],
   ['PATCH', /^\/api\/orders\/[^/]+$/, ALL],                             // სტატუსი/შემსრულებელი; კურიერისთვის დამატებით შეზღუდულია handler-ში (orders.js)
   ['GET', /^\/api\/orders\/[^/]+\/history$/, ALL],
+
+  // დავალებები: ყველა თანამშრომელი ხედავს; დანარჩენ შეზღუდვებს (ვის რა შეუძლია) handler-ები ამოწმებენ _lib/tasks.js-ით
+  ['GET', /^\/api\/tasks$/, ALL],
+  ['POST', /^\/api\/tasks$/, ALL],
+  ['GET', /^\/api\/tasks\/[^/]+$/, ALL],
+  ['PUT', /^\/api\/tasks\/[^/]+$/, ALL],
+  ['PATCH', /^\/api\/tasks\/[^/]+$/, ALL],
+  ['DELETE', /^\/api\/tasks\/[^/]+$/, DELT],
+  ['POST', /^\/api\/tasks\/[^/]+\/comments$/, ALL],
+  ['DELETE', /^\/api\/tasks\/[^/]+\/comments\/[^/]+$/, ALL],
+  ['POST', /^\/api\/tasks\/[^/]+\/photos$/, ALL],
+  ['GET', /^\/api\/tasks\/[^/]+\/photos\/[^/]+$/, ALL],
+  ['DELETE', /^\/api\/tasks\/[^/]+\/photos\/[^/]+$/, ALL],
 
   ['GET', /^\/api\/writeoffs(\/[^/]+)?$/, WORK],
   ['POST', /^\/api\/writeoffs$/, WORK],
