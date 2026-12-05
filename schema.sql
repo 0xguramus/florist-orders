@@ -80,3 +80,15 @@ CREATE TABLE IF NOT EXISTS users (
 -- v6: attribution (nullable; old rows stay NULL). Added by the app via ALTER TABLE ... ADD COLUMN:
 --   orders.created_by / orders.updated_by, write_offs.created_by / write_offs.updated_by,
 --   media.created_by / media.updated_by   (INTEGER REFERENCES users(id))
+-- v7 (order board): orders.status TEXT NOT NULL DEFAULT 'delivered' (new|assembling|ready|shipped|delivered|cancelled),
+--   orders.assignee_id INTEGER REFERENCES users(id), orders.due_at TEXT (ISO UTC), orders.shop TEXT (mono|friends|NULL).
+--   Added by the app via guarded ALTER TABLE; existing orders therefore read as 'delivered'.
+CREATE TABLE IF NOT EXISTS order_history (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  kind     TEXT NOT NULL,                       -- status | assignee | due | shop
+  old_val  TEXT, new_val TEXT,
+  user_id  INTEGER REFERENCES users(id),
+  at       TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_history(order_id, id);

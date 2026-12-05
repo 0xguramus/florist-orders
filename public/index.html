@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=15">
-<script src="/app.js?v=15" defer></script>
-<script src="/install.js?v=15" defer></script>
+<link rel="stylesheet" href="/style.css?v=16">
+<script src="/app.js?v=16" defer></script>
+<script src="/install.js?v=16" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -47,6 +47,8 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/></symbol>
   <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-board" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="5" height="15" rx="1.8"/><rect x="10" y="4.5" width="5" height="9.5" rx="1.8"/><rect x="16.5" y="4.5" width="4" height="12" rx="1.8"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.6-3.6 3.4-5.6 7-5.6s6.4 2 7 5.6"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.5-3.3 3-5 6-5s5.5 1.7 6 5"/><path d="M15.6 5.6a3.2 3.2 0 0 1 0 5.8M17.5 14.7c2 .5 3.2 2 3.5 4.8"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2"/></symbol>
@@ -96,6 +98,27 @@
         <p class="total-line" id="total-line"></p>
       </div>
 
+      <div class="card" id="card-flow">
+        <div class="rows-head"><span class="sec-title">სტატუსი და მიწოდება</span></div>
+        <div class="grid2">
+          <label>სტატუსი
+            <select id="f-status">
+              <option value="new">ახალი</option><option value="assembling">აწყობაშია</option><option value="ready">მზადაა</option>
+              <option value="shipped">გაგზავნილია</option><option value="delivered">ჩაბარებულია</option><option value="cancelled">გაუქმებულია</option>
+            </select>
+          </label>
+          <label>მაღაზია <span class="opt">არასავალდებულო</span>
+            <select id="f-shop"><option value="">მითითებული არ არის</option><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
+          </label>
+        </div>
+        <label>მიტანის ან მზადების დრო <span class="opt">არასავალდებულო</span>
+          <input id="f-due" type="datetime-local">
+        </label>
+        <label class="last">შემსრულებელი <span class="opt">არასავალდებულო</span>
+          <select id="f-assignee"></select>
+        </label>
+      </div>
+
       <div class="card">
         <label>გაყიდვის ფასი, ₾ <span class="opt">არასავალდებულო</span>
           <input id="f-price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00">
@@ -121,6 +144,24 @@
       <button class="btn ghost" id="btn-csv"><svg class="ic"><use href="#i-download"/></svg>CSV</button>
     </div>
     <div id="orders"></div>
+  </section>
+
+  <!-- დაფა -->
+  <section id="view-board" class="view">
+    <h2>დაფა</h2>
+    <div class="chips bf" id="bf-who" role="tablist" aria-label="ვისი"></div>
+    <div class="chips bf" id="bf-shop" role="tablist" aria-label="მაღაზია"></div>
+    <div class="bf-date">
+      <label>თარიღი
+        <select id="bf-date">
+          <option value="current">ახლანდელი</option><option value="today">დღეს</option><option value="tomorrow">ხვალ</option>
+          <option value="all">ყველა</option><option value="day">კონკრეტული დღე…</option>
+        </select>
+      </label>
+      <label id="bf-day-wrap" hidden>დღე<input id="bf-day" type="date"></label>
+    </div>
+    <p class="board-note" id="board-note" hidden></p>
+    <div class="board" id="board"></div>
   </section>
 
   <!-- ჩამოწერები -->
@@ -206,6 +247,7 @@
 
 <nav class="tabbar" aria-label="ნავიგაცია">
   <button class="tab active" data-view="orders"><svg class="ic"><use href="#i-list"/></svg><span>შეკვეთები</span></button>
+  <button class="tab" data-view="board"><svg class="ic"><use href="#i-board"/></svg><span>დაფა</span></button>
   <button class="tab" data-view="writeoff"><svg class="ic"><use href="#i-waste"/></svg><span>ჩამოწერები</span></button>
   <button class="tab" data-view="media"><svg class="ic"><use href="#i-media"/></svg><span>საცავი</span></button>
   <button class="tab" data-view="summary"><svg class="ic"><use href="#i-chart"/></svg><span>შეჯამება</span></button>
@@ -225,6 +267,17 @@
     </div>
     <button class="btn ghost full" value="close">დახურვა</button>
   </form>
+</dialog>
+
+<!-- შეკვეთის დეტალები: სტატუსი, შემსრულებელი, ისტორია -->
+<dialog id="dlg-order">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h3 id="od-title">შეკვეთა</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div id="od-body"></div>
+  </div>
 </dialog>
 
 <!-- ანგარიში -->

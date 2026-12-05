@@ -7,7 +7,7 @@
 //   owner   everything, including staff management (/api/users)
 //   manager everything except staff management
 //   florist create/edit orders, write-offs, media; add flowers; delete only records they created themselves
-//   courier read-only: orders and the flower list (no write-offs, media, summary)
+//   courier sees only orders that are ready/shipped and may move them to shipped/delivered (PATCH, checked in _lib/orders.js); no write-offs, media, summary
 export const ROLES = ['owner', 'manager', 'florist', 'courier'];
 export const SHOPS = ['mono', 'friends', 'both'];
 
@@ -31,6 +31,8 @@ const RULES = [
   ['POST', /^\/api\/orders$/, WORK],
   ['PUT', /^\/api\/orders\/[^/]+$/, WORK],
   ['DELETE', /^\/api\/orders\/[^/]+$/, DEL],
+  ['PATCH', /^\/api\/orders\/[^/]+$/, ALL],                             // სტატუსი/შემსრულებელი; კურიერისთვის დამატებით შეზღუდულია handler-ში (orders.js)
+  ['GET', /^\/api\/orders\/[^/]+\/history$/, ALL],
 
   ['GET', /^\/api\/writeoffs(\/[^/]+)?$/, WORK],
   ['POST', /^\/api\/writeoffs$/, WORK],

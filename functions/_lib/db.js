@@ -22,16 +22,23 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_media_kind ON media(kind, id)`,
   // v6: თანამშრომლების ანგარიშები. login ყოველთვის პატარა ასოებითაა; session_ver იზრდება დეაქტივაციისა და პაროლის შეცვლისას (ძველი სესიები წყდება).
   // shop: 'mono' (Mono Flowers) | 'friends' (Friends Flower Shop) | 'both'. შემდგომი ეტაპები (დაფა, დავალებები, ცვლები) users.id-ზე იქნება მიბმული.
+  // v7: შეკვეთების დაფა. ისტორია: ვინ, როდის და რა შეცვალა (kind: status | assignee | due | shop; old_val/new_val — ტექსტი, შემსრულებელი სახელით).
+  `CREATE TABLE IF NOT EXISTS order_history (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, kind TEXT NOT NULL, old_val TEXT, new_val TEXT, user_id INTEGER REFERENCES users(id), at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE INDEX IF NOT EXISTS idx_order_history_order ON order_history(order_id, id)`,
   `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, login TEXT NOT NULL UNIQUE, pw_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner','manager','florist','courier')), shop TEXT NOT NULL DEFAULT 'both' CHECK (shop IN ('mono','friends','both')), active INTEGER NOT NULL DEFAULT 1, session_ver INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 
 // v6: ავტორის მიბმა (nullable: ძველი ჩანაწერები NULL-ად რჩება). ALTER ADD COLUMN განმეორებადი არ არის, ამიტომ სვეტის არსებობას ვამოწმებთ.
-const ATTRIBUTION = [['orders', 'created_by'], ['orders', 'updated_by'], ['write_offs', 'created_by'], ['write_offs', 'updated_by'], ['media', 'created_by'], ['media', 'updated_by']];
-async function addAttributionColumns(db) {
-  for (const [table, col] of ATTRIBUTION) {
+const U = 'INTEGER REFERENCES users(id)';
+// v7: შეკვეთის სტატუსი (ძველი შეკვეთები DEFAULT-ით ავტომატურად „delivered“ ხდება — ისინი გაყიდულად იყო ჩაწერილი; ხაზები არ იცვლება),
+// შემსრულებელი, ვადა/მზადების დრო (ISO UTC) და მაღაზია (mono | friends | NULL).
+const COLUMNS = [['orders', 'created_by', U], ['orders', 'updated_by', U], ['write_offs', 'created_by', U], ['write_offs', 'updated_by', U], ['media', 'created_by', U], ['media', 'updated_by', U],
+  ['orders', 'status', `TEXT NOT NULL DEFAULT 'delivered'`], ['orders', 'assignee_id', U], ['orders', 'due_at', 'TEXT'], ['orders', 'shop', 'TEXT']];
+async function addColumns(db) {
+  for (const [table, col, def] of COLUMNS) {
     const has = await db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).bind(col).first();
     if (has) continue;
-    try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} INTEGER REFERENCES users(id)`).run(); }
+    try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`).run(); }
     catch (e) { if (!/duplicate column/i.test(String(e?.message || e?.cause?.message || e))) throw e; } // მეორე isolate-მა უკვე დაამატა
   }
 }
@@ -47,7 +54,7 @@ async function seedOwner(db, env) {
 }
 
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '6';
+export const SCHEMA_VERSION = '7';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {
@@ -60,7 +67,8 @@ export function ensureSchema(env) {
       await migrateOrdersNumberNullable(db);
       // Idempotent: CREATE ... IF NOT EXISTS never drops data.
       await db.batch(SCHEMA.map(s => db.prepare(s)));
-      await addAttributionColumns(db);
+      await addColumns(db);
+      await db.batch([`CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, date)`, `CREATE INDEX IF NOT EXISTS idx_orders_assignee ON orders(assignee_id)`].map(q => db.prepare(q)));
       await seedOwner(db, env);
       // Seed the default flower list exactly once (an emptied list stays empty).
       const r = await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('flowers_seeded', datetime('now'))`).run();
@@ -134,8 +142,14 @@ export function parseId(v) {
 }
 
 // ავტორი: cb/ub — მომხმარებლის id, cbn/ubn — სახელი (ძველ ჩანაწერებზე null)
-const ORDER_SELECT = `SELECT o.id, o.number, o.date, o.price, o.note, o.created_by, cu.name AS created_by_name, o.updated_by, uu.name AS updated_by_name
-  FROM orders o LEFT JOIN users cu ON cu.id = o.created_by LEFT JOIN users uu ON uu.id = o.updated_by`;
+const ORDER_SELECT = `SELECT o.id, o.number, o.date, o.price, o.note, o.status, o.assignee_id, au.name AS assignee_name, o.due_at, o.shop,
+  o.created_by, cu.name AS created_by_name, o.updated_by, uu.name AS updated_by_name
+  FROM orders o LEFT JOIN users cu ON cu.id = o.created_by LEFT JOIN users uu ON uu.id = o.updated_by LEFT JOIN users au ON au.id = o.assignee_id`;
+// შეკვეთის პასუხი: სტატუსი, შემსრულებელი, ვადა, მაღაზია + ავტორი
+export const orderOut = ({ assignee_id, assignee_name, due_at, ...r }) =>
+  ({ ...attrib(r), assigneeId: assignee_id ?? null, assigneeName: assignee_name ?? null, dueAt: due_at ?? null });
+// კურიერი ხედავს მხოლოდ მზა და გაგზავნილ შეკვეთებს
+export const COURIER_VISIBLE = `o.status IN ('ready','shipped')`;
 const WRITEOFF_SELECT = `SELECT o.id, o.date, o.reason, o.note, o.created_by, cu.name AS created_by_name, o.updated_by, uu.name AS updated_by_name
   FROM write_offs o LEFT JOIN users cu ON cu.id = o.created_by LEFT JOIN users uu ON uu.id = o.updated_by`;
 export const attrib = ({ created_by, created_by_name, updated_by, updated_by_name, ...r }) =>
@@ -145,9 +159,10 @@ export const stamp = (user, created) => created
   ? { cb: user.id, cbn: user.name, ub: null, ubn: null }
   : { ub: user.id, ubn: user.name };
 
-export async function loadOrders(db, where = '', binds = []) {
+export async function loadOrders(db, where = '', binds = [], role = 'owner') {
+  if (role === 'courier') where = where ? `${where} AND ${COURIER_VISIBLE}` : `WHERE ${COURIER_VISIBLE}`;
   const { results } = await db.prepare(`${ORDER_SELECT} ${where} ORDER BY o.date DESC, o.number DESC, o.id DESC`).bind(...binds).all();
-  const orders = results.map(attrib);
+  const orders = results.map(orderOut);
   if (!orders.length) return [];
   const ids = orders.map(o => o.id);
   const items = [];
@@ -249,11 +264,12 @@ export async function loadAll(db, role = 'owner') {
   const withWO = role !== 'courier';
   const res = await db.batch([
     db.prepare('SELECT id, name FROM flowers WHERE active = 1 ORDER BY id'),
-    db.prepare(`${ORDER_SELECT} ORDER BY o.date DESC, o.number DESC, o.id DESC`),
+    db.prepare(`${ORDER_SELECT} ${role === 'courier' ? 'WHERE ' + COURIER_VISIBLE : ''} ORDER BY o.date DESC, o.number DESC, o.id DESC`),
     db.prepare('SELECT order_id, flower_id, flower_name, qty FROM order_items ORDER BY id'),
     ...(withWO ? [db.prepare(`${WRITEOFF_SELECT} ORDER BY o.date DESC, o.id DESC`), db.prepare('SELECT write_off_id, flower_id, flower_name, qty FROM write_off_items ORDER BY id')] : []),
+    db.prepare('SELECT id, name, role, shop FROM users WHERE active = 1 ORDER BY name'),   // შემსრულებლის არჩევა და ავატარები
   ]);
-  const [fl, or, oi, wo, wi] = res;
+  const [fl, or, oi] = res, wo = withWO ? res[3] : null, wi = withWO ? res[4] : null, team = res[res.length - 1];
   const attach = (rows, items, key) => {
     const by = new Map(rows.map(r => [r.id, (r.items = [], r)]));
     for (const it of items) by.get(it[key])?.items.push({ flowerId: it.flower_id, name: it.flower_name, qty: it.qty });
@@ -261,7 +277,8 @@ export async function loadAll(db, role = 'owner') {
   };
   return {
     flowers: fl.results,
-    orders: attach(or.results.map(attrib), oi.results, 'order_id'),
+    orders: attach(or.results.map(orderOut), oi.results, 'order_id'),
     writeoffs: withWO ? attach(wo.results.map(attrib), wi.results, 'write_off_id') : [],
+    team: team.results,
   };
 }
