@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=17">
-<script src="/app.js?v=17" defer></script>
-<script src="/install.js?v=17" defer></script>
+<link rel="stylesheet" href="/style.css?v=18">
+<script src="/app.js?v=18" defer></script>
+<script src="/install.js?v=18" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -153,6 +153,7 @@
   <!-- დაფა -->
   <section id="view-tasks" class="view">
     <h2>დავალებები</h2>
+    <section class="cl-card" id="cl-card" aria-label="დღის ჩეკლისტები" hidden></section>
     <form class="qadd" id="task-quick" autocomplete="off">
       <input id="tq-title" type="text" maxlength="200" placeholder="ახალი დავალება…" enterkeyhint="done" aria-label="ახალი დავალება">
       <button type="submit" class="btn primary" aria-label="დამატება"><svg class="ic"><use href="#i-plus"/></svg></button>
@@ -280,6 +281,8 @@
       <button type="button" data-go="writeoff"><svg class="ic"><use href="#i-waste"/></svg><span>ჩამოწერები</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="summary"><svg class="ic"><use href="#i-chart"/></svg><span>შეჯამება</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="media"><svg class="ic"><use href="#i-media"/></svg><span>საცავი</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
+      <button type="button" data-act="cl-hist"><svg class="ic"><use href="#i-check"/></svg><span>ჩეკლისტების ისტორია</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
+      <button type="button" data-act="cl-tpl"><svg class="ic"><use href="#i-list"/></svg><span>ჩეკლისტის შაბლონები</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
     </div>
   </div>
 </dialog>
@@ -330,6 +333,79 @@
     <div class="actions">
       <button type="button" class="btn ghost" data-close>გაუქმება</button>
       <button type="submit" class="btn primary full" id="tfm-save">შენახვა</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ჩეკლისტი -->
+<dialog id="dlg-cl">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h3 id="cl-title">ჩეკლისტი</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="cl-sub" id="cl-sub"></div>
+    <div class="cl-bar big" id="cl-bar" role="progressbar" aria-label="შესრულება"><i></i></div>
+    <ul class="cl-items" id="cl-items"></ul>
+    <details class="cl-log" id="cl-log-box" hidden><summary>ვინ რა მონიშნა</summary><ul id="cl-log"></ul></details>
+  </div>
+</dialog>
+<input id="cl-photo-input" type="file" accept="image/*" multiple hidden>
+
+<!-- ჩეკლისტების ისტორია -->
+<dialog id="dlg-clhist">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h3>ჩეკლისტების ისტორია</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="chips" id="clh-days" role="tablist" aria-label="პერიოდი"></div>
+    <div id="clh-list"></div>
+  </div>
+</dialog>
+
+<!-- ჩეკლისტის შაბლონები -->
+<dialog id="dlg-cltpl">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h3>ჩეკლისტის შაბლონები</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <p class="hint">ცვლილება დღევანდელ და მომავალ ჩეკლისტებზე ვრცელდება, თუ მათში ჯერ არაფერი არის მონიშნული. გასული დღეები უცვლელი რჩება.</p>
+    <div id="clt-list"></div>
+    <button type="button" class="btn primary full" id="clt-new"><svg class="ic"><use href="#i-plus"/></svg>ახალი შაბლონი</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-cltedit">
+  <form class="dlg" id="clt-form" autocomplete="off" novalidate>
+    <div class="dlg-h">
+      <h3 id="clte-title">ახალი შაბლონი</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <label>სახელი<input id="clte-name" type="text" maxlength="60" placeholder="მაგ., გახსნა" required></label>
+    <label>მაღაზია
+      <select id="clte-shop"><option value="both">ორივე მაღაზია</option><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
+    </label>
+    <div class="od-sec">კვირის დღეები</div>
+    <div class="wd-row" id="clte-days"></div>
+    <div class="grid2">
+      <label>დაწყება<input id="clte-start" type="time"></label>
+      <label>ვადა<input id="clte-due" type="time"></label>
+    </div>
+    <small class="hint">დაწყება და ვადა არასავალდებულოა. ვადის შემდეგ დაუსრულებელი ჩეკლისტი წითლდება.</small>
+    <div class="od-sec">ვის ეხება</div>
+    <label class="chk"><input id="clte-r-florist" type="checkbox"><span class="box"></span><span>ფლორისტი</span></label>
+    <label class="chk"><input id="clte-r-courier" type="checkbox"><span class="box"></span><span>კურიერი</span></label>
+    <small class="hint">მფლობელი და მენეჯერი ყველა ჩეკლისტს ხედავს.</small>
+    <div class="od-sec">პუნქტები</div>
+    <ol class="clte-items" id="clte-items"></ol>
+    <button type="button" class="btn dashed full" id="clte-add"><svg class="ic"><use href="#i-plus"/></svg>პუნქტის დამატება</button>
+    <label class="chk"><input id="clte-active" type="checkbox" checked><span class="box"></span><span>აქტიურია <small class="hint">გამორთულ შაბლონზე ახალი ჩეკლისტები აღარ იქმნება.</small></span></label>
+    <small class="err" id="clte-err"></small>
+    <div class="actions">
+      <button type="button" class="btn ghost" data-close>გაუქმება</button>
+      <button type="submit" class="btn primary full" id="clte-save">შენახვა</button>
     </div>
   </form>
 </dialog>

@@ -116,3 +116,36 @@ export async function serveObject(env, request, { key, size, mime, filename, dow
   headers['content-length'] = String(size);
   return new Response(obj.body, { status: 200, headers });
 }
+
+// ---- ფოტოს ატვირთვა დავალებებისა და ჩეკლისტებისთვის (ერთი საერთო კოდი; ფაილი R2-ში, მეტამონაცემები media ცხრილში) ----
+export const PHOTO_MAX = 25 * 1024 ** 2;   // ერთი ფოტო ≤ 25 MB (ბრაუზერი წინასწარ ამცირებს)
+// მოთხოვნის ბოდი = ფოტოს ბაიტები; query: name, type, w, h. აბრუნებს { item, key } — დამაკავშირებელმა კოდმა წარუმატებლობისას discardPhoto უნდა გამოიძახოს.
+export async function storeUploadedPhoto(request, env, user) {
+  const q = new URL(request.url).searchParams;
+  const MEDIA = bucket(env);
+  const name = cleanFilename(q.get('name'));
+  const { mime, kind } = classify(q.get('type') || request.headers.get('content-type'), name);
+  if (kind !== 'photo') throw new HttpError(415, 'მხოლოდ ფოტოს ატვირთვა შეიძლება.');
+  const len = Number(request.headers.get('content-length'));
+  if (len > PHOTO_MAX) throw new HttpError(413, 'ფოტო ძალიან დიდია (მაქსიმუმ 25 MB).');
+  if (!request.body) throw new HttpError(400, 'ფაილი ცარიელია.');
+  const buf = await request.arrayBuffer();
+  if (!buf.byteLength) throw new HttpError(400, 'ფაილი ცარიელია.');
+  if (buf.byteLength > PHOTO_MAX) throw new HttpError(413, 'ფოტო ძალიან დიდია (მაქსიმუმ 25 MB).');
+  const key = newKey(mime, name);
+  await MEDIA.put(key, buf, { httpMetadata: { contentType: mime } });
+  const item = await insertMedia(env.DB, env, { key, mime, kind, name, size: buf.byteLength, ...meta(Object.fromEntries(q)) }, user); // წარუმატებლობისას R2 ობიექტს თვითონ შლის
+  return { item, key };
+}
+export async function discardPhoto(env, item, key) {
+  await env.DB.prepare('DELETE FROM media WHERE id = ?').bind(item.id).run().catch(() => {});
+  await env.MEDIA.delete(key).catch(() => {});
+}
+// მედიას (მედიას id-ებით) წაშლა ბაზიდან და R2-იდან: mediaRows = [{id, r2_key, thumb_key}]
+export async function removeMediaRows(env, rows) {
+  if (!rows.length) return 0;
+  await env.DB.batch(rows.map(r => env.DB.prepare('DELETE FROM media WHERE id = ?').bind(r.id)));
+  const M = bucket(env);
+  await Promise.all(rows.flatMap(r => [M.delete(r.r2_key), r.thumb_key ? M.delete(r.thumb_key) : null]).filter(Boolean).map(p => p.catch(() => {})));
+  return rows.length;
+}

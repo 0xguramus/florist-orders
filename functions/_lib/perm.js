@@ -8,6 +8,7 @@
 //   manager everything except staff management
 //   florist create/edit orders, write-offs, media; add flowers; delete only records they created themselves
 //   tasks   everyone sees all tasks and comments; owner/manager create/assign/edit/delete anything; florist/courier create for themselves, change status of their own or unassigned-in-their-shop tasks, delete only their own
+//   checklists  everybody sees (and ticks) the checklists whose roles + shop fit them; owner/manager see all, and only they manage templates and history
 //   courier sees only orders that are ready/shipped and may move them to shipped/delivered (PATCH, checked in _lib/orders.js); no write-offs, media, summary
 export const ROLES = ['owner', 'manager', 'florist', 'courier'];
 export const SHOPS = ['mono', 'friends', 'both'];
@@ -48,6 +49,19 @@ const RULES = [
   ['POST', /^\/api\/tasks\/[^/]+\/photos$/, ALL],
   ['GET', /^\/api\/tasks\/[^/]+\/photos\/[^/]+$/, ALL],
   ['DELETE', /^\/api\/tasks\/[^/]+\/photos\/[^/]+$/, ALL],
+
+  // ჩეკლისტები: ყველა ხედავს და ნიშნავს (handler-ები ამოწმებენ როლებსა და მაღაზიას, _lib/checklists.js); შაბლონები და ისტორია — მხოლოდ მფლობელი/მენეჯერი
+  ['GET', /^\/api\/checklists$/, ALL],
+  ['GET', /^\/api\/checklists\/history$/, MGR],
+  ['GET', /^\/api\/checklists\/runs\/[^/]+$/, ALL],
+  ['PATCH', /^\/api\/checklists\/items\/[^/]+$/, ALL],
+  ['POST', /^\/api\/checklists\/items\/[^/]+\/photos$/, ALL],
+  ['GET', /^\/api\/checklists\/items\/[^/]+\/photos\/[^/]+$/, ALL],
+  ['DELETE', /^\/api\/checklists\/items\/[^/]+\/photos\/[^/]+$/, ALL],
+  ['GET', /^\/api\/checklists\/templates$/, MGR],
+  ['POST', /^\/api\/checklists\/templates$/, MGR],
+  ['PUT', /^\/api\/checklists\/templates\/[^/]+$/, MGR],
+  ['DELETE', /^\/api\/checklists\/templates\/[^/]+$/, MGR],
 
   ['GET', /^\/api\/writeoffs(\/[^/]+)?$/, WORK],
   ['POST', /^\/api\/writeoffs$/, WORK],

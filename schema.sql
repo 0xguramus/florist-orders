@@ -125,3 +125,52 @@ CREATE TABLE IF NOT EXISTS task_media (
   media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_task_media_task ON task_media(task_id);
+
+-- ===== phase 4: checklists (schema v9) =====
+CREATE TABLE IF NOT EXISTS checklist_templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  shop TEXT NOT NULL DEFAULT 'both' CHECK (shop IN ('mono','friends','both')),
+  weekdays TEXT NOT NULL DEFAULT '0123456',                          -- digits, 0 = Sunday
+  start_time TEXT, due_time TEXT,                                    -- HH:MM Tbilisi, optional
+  roles TEXT NOT NULL DEFAULT 'owner,manager,florist',
+  active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS checklist_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  template_id INTEGER NOT NULL REFERENCES checklist_templates(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL, text TEXT NOT NULL, photo_required INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_checklist_items_tpl ON checklist_items(template_id, position);
+CREATE TABLE IF NOT EXISTS checklist_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  template_id INTEGER REFERENCES checklist_templates(id) ON DELETE SET NULL,
+  date TEXT NOT NULL, shop TEXT NOT NULL CHECK (shop IN ('mono','friends')),
+  name TEXT NOT NULL, start_time TEXT, due_time TEXT, roles TEXT NOT NULL,   -- snapshot of the template
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (template_id, date, shop)
+);
+CREATE INDEX IF NOT EXISTS idx_checklist_runs_date ON checklist_runs(date);
+CREATE TABLE IF NOT EXISTS checklist_run_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL REFERENCES checklist_runs(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL, text TEXT NOT NULL, photo_required INTEGER NOT NULL DEFAULT 0,
+  checked INTEGER NOT NULL DEFAULT 0, checked_by INTEGER REFERENCES users(id), checked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_checklist_run_items_run ON checklist_run_items(run_id, position);
+CREATE TABLE IF NOT EXISTS checklist_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL REFERENCES checklist_runs(id) ON DELETE CASCADE,
+  item_id INTEGER NOT NULL REFERENCES checklist_run_items(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('check','uncheck')),
+  user_id INTEGER REFERENCES users(id), at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_checklist_log_run ON checklist_log(run_id, id);
+CREATE TABLE IF NOT EXISTS checklist_media (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id INTEGER NOT NULL REFERENCES checklist_run_items(id) ON DELETE CASCADE,
+  media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_checklist_media_item ON checklist_media(item_id);

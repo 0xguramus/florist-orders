@@ -39,7 +39,7 @@ async function apiRaw(path, method, body) {
 }
 
 /* ---------- მონაცემები ---------- */
-const db = { flowers: [], orders: [], writeoffs: [], team: [], tasks: [] };
+const db = { flowers: [], orders: [], writeoffs: [], team: [], tasks: [], cl: { date: null, runs: [] } };
 /* ---------- მომხმარებელი და უფლებები (სერვერი მაინც თვითონ ამოწმებს; აქ მხოლოდ ზედმეტი ღილაკები იმალება) ---------- */
 let ME = null;
 const ROLE_KA = { owner: 'მფლობელი', manager: 'მენეჯერი', florist: 'ფლორისტი', courier: 'კურიერი' };
@@ -110,7 +110,7 @@ const flowerName = id => db.flowers.find(f => sameId(f.id, id))?.name;
 const CACHE_KEY = 'ft:data:v1';
 function saveCache() {
   if (!booted) return;
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, orders: db.orders, writeoffs: db.writeoffs, team: db.team, tasks: db.tasks })); } catch {}
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, orders: db.orders, writeoffs: db.writeoffs, team: db.team, tasks: db.tasks, checklists: db.cl })); } catch {}
 }
 function loadCache() {
   try {
@@ -120,7 +120,7 @@ function loadCache() {
   return null;
 }
 function clearCache() { try { localStorage.removeItem(CACHE_KEY); } catch {} }
-function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; }
+function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; db.cl = d.checklists || { date: null, runs: [] }; }
 
 // ერთი მოთხოვნა (/api/bootstrap) ყველაფრისთვის; შედეგი მხოლოდ მაშინ ვრცელდება, თუ შუალედში ლოკალური ცვლილება არ მომხდარა
 let lastSync = 0, syncing = null;
@@ -131,6 +131,7 @@ function sync() {
       if (seq !== mutSeq || inflight) return; // ძველი პასუხია — შემდეგ ჯერზე
       applyData(d); lastSync = Date.now(); saveCache();
       applyRole(); refreshSelects(); renderCurrent();
+      if ($('#dlg-cl').open) renderChecklist();
     }).finally(() => { syncing = null; });
   }
   return syncing;
@@ -214,6 +215,7 @@ function show(view) {
 $$('.tab').forEach(t => t.addEventListener('click', () => t.dataset.view === 'more' ? openMore() : show(t.dataset.view)));
 function openMore() {
   $$('#dlg-more [data-go]').forEach(b => { const v = b.dataset.go; b.hidden = (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs); });
+  $$('#dlg-more [data-act]').forEach(b => { b.hidden = !isMgrRole(); });
   $('#dlg-more').showModal();
 }
 $('#dlg-more').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; $('#dlg-more').close(); show(b.dataset.go); });
@@ -914,7 +916,7 @@ function tCard(t) {
   </article>`;
 }
 function renderTasks() {
-  ensureTasksUI(); updateTaskBadge();
+  ensureTasksUI(); ensureClUI(); updateTaskBadge(); renderChecklistCard();
   const g = taskGroups(), box = $('#tasks');
   const total = TGROUPS.reduce((s, [k]) => s + g[k].length, 0);
   box.innerHTML = total ? TGROUPS.filter(([k]) => g[k].length).map(([k, title]) =>
@@ -1750,6 +1752,282 @@ $('#staff-list').addEventListener('click', async e => {
 { const d = new Date(), DAYS = ['კვირა', 'ორშაბათი', 'სამშაბათი', 'ოთხშაბათი', 'ხუთშაბათი', 'პარასკევი', 'შაბათი'];
   $('#today-line').textContent = `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`; }
 document.body.dataset.view = 'orders';
+
+/* ---------- ჩეკლისტები ---------- */
+// უფლებებს (ვის რა ჩეკლისტი ჩანს, ვინ რას ცვლის) სერვერი ამოწმებს; აქ მხოლოდ ზედმეტი ღილაკები იმალება
+const CL = { run: null, other: new Map(), log: [], busy: new Set(), proof: null, hist: { days: 7, runs: null, loading: false }, tpl: { list: null, editing: null, draft: null }, ready: false };
+const SHOP_SHORT = { mono: 'Mono', friends: 'Friends' };
+const WD_KA = [[1, 'ორშ'], [2, 'სამ'], [3, 'ოთხ'], [4, 'ხუთ'], [5, 'პარ'], [6, 'შაბ'], [0, 'კვი']];
+const clPhotoUrl = (iid, pid) => `/api/checklists/items/${iid}/photos/${pid}`;
+const tbNow = () => new Date(Date.now() + 4 * 3600e3);            // თბილისის დრო (UTC+4) UTC-ველებში
+const tbToday = () => tbNow().toISOString().slice(0, 10);
+const hmMin = s => { const [h, m] = String(s).split(':').map(Number); return h * 60 + m; };
+const clRuns = () => (db.cl.date === tbToday() ? db.cl.runs : []);
+const clRunById = id => db.cl.runs.find(r => sameId(r.id, id)) || CL.other.get(Number(id)) || null;
+const clRecount = r => { r.total = r.items.length; r.done = r.items.filter(i => i.checked).length; };
+const clPct = r => r.total ? Math.round(100 * r.done / r.total) : 0;
+// მდგომარეობა: done — ყველაფერი მონიშნულია; late — ვადა გადაცდა (ან გასული დღე დაუსრულებელია); soon — ვადამდე ≤ 60 წთ; wait — დაწყების დრო ჯერ არ დამდგარა
+function clState(r) {
+  if (r.total && r.done === r.total) return { cls: 'done', text: 'შესრულებულია' };
+  const today = tbToday(), n = tbNow(), now = n.getUTCHours() * 60 + n.getUTCMinutes();
+  if (r.date < today) return { cls: 'late', text: 'დაუსრულებელია' };
+  if (r.date > today) return { cls: 'wait', text: '' };
+  if (r.due) {
+    const left = hmMin(r.due) - now;
+    if (left < 0) return { cls: 'late', text: `ვადა გადაცდა (${r.due})` };
+    if (left <= 60) return { cls: 'soon', text: `${r.due}-მდე · ${left} წთ` };
+  }
+  if (r.start && now < hmMin(r.start)) return { cls: 'wait', text: `${r.start}-დან` };
+  return { cls: '', text: r.due ? `${r.due}-მდე` : '' };
+}
+const clWindow = r => r.start && r.due ? `${r.start}–${r.due}` : r.due ? `${r.due}-მდე` : r.start ? `${r.start}-დან` : '';
+const clBar = r => `<span class="cl-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${r.total}" aria-valuenow="${r.done}"><i style="width:${clPct(r)}%"></i></span>`;
+const clChip = r => { const s = clState(r); return s.text ? `<span class="due ${s.cls}"><svg class="ic"><use href="#${s.cls === 'done' ? 'i-check' : 'i-clock'}"/></svg>${esc(s.text)}</span>` : ''; };
+
+// ბარათის მწკრივის ქვედა ხაზი: გაფრთხილება — ჩიპით; ჩვეულებრივი ვადა — პატარა ტექსტით (ბარათი კომპაქტური რჩება)
+const clRowNote = r => { const s = clState(r); return !s.text ? '' : s.cls ? `<span class="cl-meta">${clChip(r)}</span>` : `<span class="cl-win">${esc(s.text)}</span>`; };
+// ბარათი „დავალებების“ ჩანართის თავში
+function renderChecklistCard() {
+  const box = $('#cl-card'); if (!box) return;
+  let runs = clRuns();
+  if (TF.shop !== 'all') runs = runs.filter(r => r.shop === TF.shop);
+  box.hidden = !runs.length;
+  if (!runs.length) { box.innerHTML = ''; return; }
+  const tot = runs.reduce((s, r) => s + r.total, 0), dn = runs.reduce((s, r) => s + r.done, 0), all = tot && dn === tot;
+  const worst = runs.some(r => clState(r).cls === 'late') ? 'late' : runs.some(r => clState(r).cls === 'soon') ? 'soon' : all ? 'done' : '';
+  box.className = `cl-card ${worst}`;
+  box.innerHTML = `<div class="cl-h"><h3><svg class="ic"><use href="#i-check"/></svg>დღის ჩეკლისტები</h3><span class="cl-n">${dn}/${tot}</span></div>
+    <span class="cl-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${tot}" aria-valuenow="${dn}"><i style="width:${tot ? Math.round(100 * dn / tot) : 0}%"></i></span>
+    <div class="cl-rows">${runs.map(r => `<button type="button" class="cl-row ${clState(r).cls}" data-run="${r.id}">
+      <span class="cl-top"><b>${esc(r.name)}</b><span class="shop-b">${esc(SHOP_SHORT[r.shop] || '')}</span><span class="cl-n">${r.done}/${r.total}</span><svg class="ic chev"><use href="#i-chev-r"/></svg></span>
+      ${clBar(r)}${clRowNote(r)}</button>`).join('')}</div>`;
+}
+function ensureClUI() {
+  if (CL.ready) return; CL.ready = true;
+  $('#cl-card').addEventListener('click', e => { const b = e.target.closest('[data-run]'); if (b) openChecklist(b.dataset.run); });
+  setInterval(() => { if (ME && document.body.dataset.view === 'tasks' && !document.hidden) renderChecklistCard(); if ($('#dlg-cl').open) renderChecklist(); }, 30000);   // ვადა გადაცდა → ფერი იცვლება
+}
+
+/* --- ჩეკლისტის ფანჯარა --- */
+function openChecklist(id, run) {
+  if (run) CL.other.set(run.id, run);
+  const r = clRunById(id); if (!r) return;
+  CL.run = r.id; CL.log = [];
+  renderChecklist(); $('#dlg-cl').showModal(); loadChecklistDetail();
+}
+async function loadChecklistDetail() {
+  const id = CL.run;
+  try {
+    const d = await apiRaw(`checklists/runs/${id}`, 'GET');
+    if (id !== CL.run) return;
+    const i = db.cl.runs.findIndex(r => r.id === id);
+    if (i >= 0 && db.cl.runs[i].date === d.run.date) db.cl.runs[i] = d.run; else CL.other.set(id, d.run);
+    CL.log = d.log;
+  } catch (e) {
+    if (id !== CL.run) return;
+    if (e.status === 404) { db.cl.runs = db.cl.runs.filter(r => r.id !== id); CL.other.delete(id); toast(e.message); $('#dlg-cl').close(); refreshClViews(); return; }
+    toast(e.message);
+  }
+  renderChecklist(); renderChecklistCard();
+}
+function renderChecklist() {
+  const r = clRunById(CL.run); if (!r) { $('#dlg-cl').close(); return; }
+  const today = tbToday(), d = r.date === today ? 'დღეს' : fmtDate(r.date);
+  $('#cl-title').textContent = r.name;
+  $('#cl-sub').innerHTML = `<span class="shop-b">${esc(SHOP_KA[r.shop] || '')}</span><span class="cl-date">${esc(d)}</span>${clWindow(r) ? `<span class="cl-date">${esc(clWindow(r))}</span>` : ''}${clChip(r)}<span class="cl-n">${r.done}/${r.total}</span>`;
+  const bar = $('#cl-bar'); bar.className = `cl-bar big ${clState(r).cls}`; bar.firstElementChild.style.width = clPct(r) + '%';
+  bar.setAttribute('aria-valuenow', r.done); bar.setAttribute('aria-valuemax', r.total);
+  const locked = !isMgrRole() && Math.abs((Date.parse(r.date) - Date.parse(today)) / 864e5) > 1;
+  $('#cl-items').innerHTML = r.items.map(it => {
+    const busy = CL.busy.has(it.id), need = it.photoRequired && !it.photos.length && !it.checked;
+    const who = it.checked && it.at ? `<span class="cl-who">${avatar(it.by || '?', it.byId)}${esc(it.by || '')} · ${esc(fmtWhen(it.at))}</span>` : '';
+    const ph = it.photos.length ? `<span class="cl-ph">${it.photos.map(pid => `<span class="cl-pw"><button type="button" class="pth" data-cph="${pid}" aria-label="ფოტოს გახსნა"><img loading="lazy" decoding="async" alt="" src="${clPhotoUrl(it.id, pid)}"></button>${locked || (it.checked && !isMgrRole()) ? '' : `<button type="button" class="cl-px" data-cpdel="${pid}" aria-label="ფოტოს წაშლა"><svg class="ic"><use href="#i-x"/></svg></button>`}</span>`).join('')}</span>` : '';
+    return `<li class="cl-item${it.checked ? ' on' : ''}${need ? ' need' : ''}" data-id="${it.id}">
+      <button type="button" class="cl-tap" data-ctoggle aria-pressed="${it.checked}"${busy || locked ? ' disabled' : ''}>
+        <span class="cl-ck"><svg class="ic"><use href="#i-check"/></svg></span>
+        <span class="cl-tx"><span class="cl-t">${esc(it.text)}</span>${it.photoRequired ? `<span class="cl-req${it.photos.length ? ' got' : ''}"><svg class="ic"><use href="#i-cam"/></svg>${it.photos.length ? 'ფოტო დართულია' : 'ფოტო სავალდებულოა'}</span>` : ''}${who}</span>
+      </button>
+      ${it.photoRequired || it.photos.length ? `<button type="button" class="cl-cam" data-ccam aria-label="ფოტოს დამატება"${locked || it.photos.length >= 10 ? ' hidden' : ''}><svg class="ic"><use href="#i-cam"/></svg></button>` : ''}
+      ${ph}</li>`;
+  }).join('') || '<li class="muted-card">პუნქტები არ არის.</li>';
+  const lb = $('#cl-log-box'); lb.hidden = !isMgrRole() || !CL.log.length;
+  $('#cl-log').innerHTML = CL.log.slice().reverse().map(l => `<li><span class="lg-${l.action}">${l.action === 'check' ? '✓' : '↩'}</span><span><b>${esc(l.by || '—')}</b> ${l.action === 'check' ? 'მონიშნა' : 'მოხსნა'}: ${esc(l.text || '')}<small>${esc(fmtWhen(l.at))}</small></span></li>`).join('');
+}
+function refreshClViews() {
+  renderChecklistCard();
+  if ($('#dlg-cl').open) renderChecklist();
+}
+function clLocate(iid) {
+  const runs = [...db.cl.runs, ...CL.other.values()];
+  for (const r of runs) { const it = r.items.find(i => i.id === iid); if (it) return { r, it }; }
+  return null;
+}
+async function clToggle(iid, want) {
+  const loc = clLocate(iid); if (!loc || CL.busy.has(iid)) return;
+  const { r, it } = loc;
+  if (want && it.photoRequired && !it.photos.length) { askClProof(iid, true); return; }
+  const prev = { checked: it.checked, byId: it.byId, by: it.by, at: it.at };
+  CL.busy.add(iid);
+  Object.assign(it, { checked: want, byId: want ? ME.id : null, by: want ? ME.name : null, at: want ? new Date().toISOString() : null }); clRecount(r); refreshClViews();
+  try {
+    const res = await api(`checklists/items/${iid}`, { method: 'PATCH', body: { checked: want } });
+    const now = clLocate(iid); if (now) { Object.assign(now.it, res.item); clRecount(now.r); }
+    if (CL.run === r.id && $('#dlg-cl').open) loadChecklistDetail();
+  } catch (e) {
+    const now = clLocate(iid); if (now) { Object.assign(now.it, prev); clRecount(now.r); }
+    toast(e.message);
+    if (e.status === 404 || e.status === 403) { maybeSync(0); }
+  } finally { CL.busy.delete(iid); refreshClViews(); }
+}
+async function sendClPhoto(iid, file) {
+  const p = await prepPhoto(file);
+  const q = new URLSearchParams({ name: p.name, type: p.type, w: p.w || '', h: p.h || '' });
+  return (await xhrSend('POST', `/api/checklists/items/${iid}/photos?${q}`, p.blob, { 'content-type': p.type })).photo;
+}
+function askClProof(iid, thenCheck) {
+  CL.proof = { iid, thenCheck };
+  if (thenCheck) toast('ამ პუნქტს ფოტო სჭირდება. გადაიღეთ ან აირჩიეთ ფოტო.');
+  $('#cl-photo-input').click();
+}
+$('#cl-photo-input').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = ''; const p = CL.proof; CL.proof = null;
+  if (!p || !files.length) return;
+  toast(files.length > 1 ? 'ფოტოები იტვირთება…' : 'ფოტო იტვირთება…');
+  let n = 0;
+  CL.busy.add(p.iid); refreshClViews();
+  for (const f of files) {
+    try { const ph = await sendClPhoto(p.iid, f); const loc = clLocate(p.iid); if (loc) loc.it.photos.push(ph.id); n++; } catch (err) { toast(err.message); }
+  }
+  CL.busy.delete(p.iid); refreshClViews();
+  if (!n) return;
+  if (p.thenCheck) await clToggle(p.iid, true); else toast(n > 1 ? 'ფოტოები დაემატა.' : 'ფოტო დაემატა.');
+  if ($('#dlg-cl').open) loadChecklistDetail();
+};
+$('#cl-items').addEventListener('click', async e => {
+  const li = e.target.closest('.cl-item'); if (!li) return;
+  const iid = Number(li.dataset.id), loc = clLocate(iid); if (!loc) return;
+  const ph = e.target.closest('[data-cph]');
+  if (ph) { showPhoto(clPhotoUrl(iid, ph.dataset.cph)); return; }
+  const del = e.target.closest('[data-cpdel]');
+  if (del) {
+    if (!confirm('წავშალოთ ფოტო?')) return;
+    try { await api(`checklists/items/${iid}/photos/${del.dataset.cpdel}`, { method: 'DELETE' }); const n = clLocate(iid); if (n) n.it.photos = n.it.photos.filter(x => String(x) !== del.dataset.cpdel); refreshClViews(); }
+    catch (err) { toast(err.message); loadChecklistDetail(); }
+    return;
+  }
+  if (e.target.closest('[data-ccam]')) { askClProof(iid, false); return; }
+  if (e.target.closest('[data-ctoggle]')) clToggle(iid, !loc.it.checked);
+});
+
+/* --- ისტორია (მფლობელი/მენეჯერი) --- */
+const DAY_OPTS = [['7', '7 დღე'], ['14', '14 დღე'], ['30', '30 დღე']];
+function openClHistory() { CL.hist.runs = null; $('#clh-days').innerHTML = chipsHtml(DAY_OPTS, String(CL.hist.days)); renderClHistory(); $('#dlg-clhist').showModal(); loadClHistory(); }
+$('#clh-days').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; CL.hist.days = Number(b.dataset.k); $('#clh-days').innerHTML = chipsHtml(DAY_OPTS, b.dataset.k); CL.hist.runs = null; renderClHistory(); loadClHistory(); });
+async function loadClHistory() {
+  const days = CL.hist.days;
+  try { const d = await apiRaw(`checklists/history?days=${days}`, 'GET'); if (days !== CL.hist.days) return; CL.hist.runs = d.runs; }
+  catch (e) { if (days !== CL.hist.days) return; CL.hist.runs = []; toast(e.message); }
+  renderClHistory();
+}
+const dayTitle = d => { const t = tbToday(); return d === t ? 'დღეს' : d === new Date(Date.parse(t + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10) ? 'გუშინ' : fmtDate(d); };
+function renderClHistory() {
+  const box = $('#clh-list'), rs = CL.hist.runs;
+  if (!rs) { box.innerHTML = empty('⏳', 'იტვირთება…'); return; }
+  if (!rs.length) { box.innerHTML = empty('✅', 'ამ პერიოდში ჩეკლისტები ჯერ არ არის.'); return; }
+  const by = new Map(); for (const r of rs) (by.get(r.date) || by.set(r.date, []).get(r.date)).push(r);
+  box.innerHTML = [...by].map(([d, list]) => `<div class="od-sec">${esc(dayTitle(d))}</div><div class="clh-day">${list.map(r => {
+    const st = clState({ ...r, start: null, total: r.total, done: r.done });
+    return `<button type="button" class="cl-row ${st.cls}" data-hrun="${r.id}"><span class="cl-top"><b>${esc(r.name)}</b><span class="shop-b">${esc(SHOP_SHORT[r.shop] || '')}</span><span class="cl-n">${r.done}/${r.total}</span><svg class="ic chev"><use href="#i-chev-r"/></svg></span>${clBar(r)}<span class="cl-meta">${st.cls === 'done' ? `<span class="due done"><svg class="ic"><use href="#i-check"/></svg>${r.lastAt ? 'დაასრულა ' + esc(fmtWhen(r.lastAt)) : 'შესრულებულია'}</span>` : st.cls === 'late' ? `<span class="due late"><svg class="ic"><use href="#i-clock"/></svg>${esc(st.text)}</span>` : `<span class="due">${r.lastAt ? 'ბოლოს: ' + esc(fmtWhen(r.lastAt)) : 'ჯერ არ დაწყებულა'}</span>`}</span></button>`;
+  }).join('')}</div>`).join('');
+}
+$('#clh-list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-hrun]'); if (!b) return;
+  try { const d = await apiRaw(`checklists/runs/${b.dataset.hrun}`, 'GET'); CL.other.set(d.run.id, d.run); $('#dlg-clhist').close(); openChecklist(d.run.id); }
+  catch (err) { toast(err.message); }
+});
+
+/* --- შაბლონები (მფლობელი/მენეჯერი) --- */
+const wdText = ws => ws.length === 7 ? 'ყოველდღე' : WD_KA.filter(([n]) => ws.includes(n)).map(([, t]) => t).join(', ');
+const clShopText = s => SHOP_KA[s] || '';
+async function openClTemplates() { CL.tpl.list = null; renderClTemplates(); $('#dlg-cltpl').showModal(); await loadClTemplates(); }
+async function loadClTemplates() {
+  try { CL.tpl.list = (await apiRaw('checklists/templates', 'GET')).templates; } catch (e) { CL.tpl.list = CL.tpl.list || []; toast(e.message); }
+  renderClTemplates();
+}
+function renderClTemplates() {
+  const box = $('#clt-list'), l = CL.tpl.list;
+  if (!l) { box.innerHTML = empty('⏳', 'იტვირთება…'); return; }
+  box.innerHTML = l.map(t => `<article class="card cl-tpl${t.active ? '' : ' off'}" data-id="${t.id}">
+    <div class="card-h"><div class="num">${esc(t.name)}</div>${t.active ? '' : '<span class="badge off">გამორთულია</span>'}</div>
+    <div class="meta"><span>${esc(clShopText(t.shop))}</span><span>${esc(wdText(t.weekdays))}</span>${t.start || t.due ? `<span><svg class="ic"><use href="#i-clock"/></svg>${esc(clWindow({ start: t.start, due: t.due }))}</span>` : ''}<span>${t.items.length} პუნქტი</span>${t.items.some(i => i.photoRequired) ? '<span><svg class="ic"><use href="#i-cam"/></svg>ფოტოთი</span>' : ''}</div>
+    <div class="card-a"><button class="btn ghost sm" data-tedit="${t.id}"><svg class="ic"><use href="#i-edit"/></svg>რედაქტირება</button><button class="btn danger sm" data-tdel="${t.id}"><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button></div>
+  </article>`).join('') || empty('📋', 'შაბლონი ჯერ არ არის.');
+}
+$('#clt-new').onclick = () => openTplEditor(null);
+$('#clt-list').addEventListener('click', async e => {
+  const ed = e.target.closest('[data-tedit]'); if (ed) { openTplEditor(CL.tpl.list.find(t => sameId(t.id, ed.dataset.tedit))); return; }
+  const dl = e.target.closest('[data-tdel]'); if (!dl) return;
+  const t = CL.tpl.list.find(x => sameId(x.id, dl.dataset.tdel)); if (!t) return;
+  if (!confirm(`წავშალოთ შაბლონი „${t.name}“? ძველი ჩეკლისტები ისტორიაში შენარჩუნდება, დღევანდელი ცარიელი ჩეკლისტი კი გაქრება.`)) return;
+  try { await api(`checklists/templates/${t.id}`, { method: 'DELETE' }); CL.tpl.list = CL.tpl.list.filter(x => x.id !== t.id); renderClTemplates(); toast('შაბლონი წაიშალა.'); maybeSync(0); }
+  catch (err) { toast(err.message); loadClTemplates(); }
+});
+function tplItemRows() {
+  const d = CL.tpl.draft;
+  $('#clte-items').innerHTML = d.items.map((it, i) => `<li class="cte-row" data-i="${i}">
+    <input type="text" maxlength="120" value="${esc(it.text)}" placeholder="პუნქტი…" aria-label="პუნქტი ${i + 1}">
+    <button type="button" class="icon-btn lg cte-ph${it.photoRequired ? ' on' : ''}" data-cte="ph" aria-pressed="${!!it.photoRequired}" aria-label="ფოტო სავალდებულოა" title="ფოტო სავალდებულოა"><svg class="ic"><use href="#i-cam"/></svg></button>
+    <button type="button" class="icon-btn lg" data-cte="up" aria-label="ზემოთ"${i === 0 ? ' disabled' : ''}><svg class="ic" style="transform:rotate(90deg)"><use href="#i-chev-l"/></svg></button>
+    <button type="button" class="icon-btn lg" data-cte="down" aria-label="ქვემოთ"${i === d.items.length - 1 ? ' disabled' : ''}><svg class="ic" style="transform:rotate(-90deg)"><use href="#i-chev-l"/></svg></button>
+    <button type="button" class="icon-btn lg" data-cte="del" aria-label="წაშლა"><svg class="ic"><use href="#i-trash"/></svg></button></li>`).join('');
+}
+function openTplEditor(t) {
+  CL.tpl.editing = t ? t.id : null;
+  CL.tpl.draft = t ? { items: t.items.map(i => ({ ...i })) } : { items: [{ text: '', photoRequired: false }] };
+  $('#clte-title').textContent = t ? 'შაბლონის რედაქტირება' : 'ახალი შაბლონი';
+  $('#clte-name').value = t?.name || ''; $('#clte-shop').value = t?.shop || 'both';
+  const days = t ? t.weekdays : [0, 1, 2, 3, 4, 5, 6];
+  $('#clte-days').innerHTML = WD_KA.map(([n, tx]) => `<button type="button" class="wd${days.includes(n) ? ' on' : ''}" data-wd="${n}" aria-pressed="${days.includes(n)}">${tx}</button>`).join('');
+  $('#clte-start').value = t?.start || ''; $('#clte-due').value = t?.due || '';
+  $('#clte-r-florist').checked = t ? t.roles.includes('florist') : true; $('#clte-r-courier').checked = t ? t.roles.includes('courier') : false;
+  $('#clte-active').checked = t ? t.active : true; $('#clte-err').textContent = '';
+  tplItemRows(); $('#dlg-cltedit').showModal();
+}
+$('#clte-days').addEventListener('click', e => { const b = e.target.closest('[data-wd]'); if (!b) return; const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+const syncDraft = () => { $$('#clte-items .cte-row').forEach((li, i) => { CL.tpl.draft.items[i].text = $('input', li).value; }); };
+$('#clte-add').onclick = () => { syncDraft(); CL.tpl.draft.items.push({ text: '', photoRequired: false }); tplItemRows(); const ins = $$('#clte-items input'); ins[ins.length - 1]?.focus(); };
+$('#clte-items').addEventListener('click', e => {
+  const b = e.target.closest('[data-cte]'); if (!b) return;
+  syncDraft(); const items = CL.tpl.draft.items, i = Number(b.closest('.cte-row').dataset.i), k = b.dataset.cte;
+  if (k === 'ph') items[i].photoRequired = !items[i].photoRequired;
+  else if (k === 'del') { items.splice(i, 1); if (!items.length) items.push({ text: '', photoRequired: false }); }
+  else { const j = k === 'up' ? i - 1 : i + 1; if (j < 0 || j >= items.length) return; [items[i], items[j]] = [items[j], items[i]]; }
+  tplItemRows();
+});
+$('#clt-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  syncDraft();
+  const err = $('#clte-err'), btn = $('#clte-save'); err.textContent = '';
+  const name = $('#clte-name').value.trim(), weekdays = $$('#clte-days .wd.on').map(b => Number(b.dataset.wd));
+  const start = $('#clte-start').value || null, due = $('#clte-due').value || null;
+  const roles = ['owner', 'manager', ...['florist', 'courier'].filter(r => $('#clte-r-' + r).checked)];
+  const items = CL.tpl.draft.items.map(i => ({ text: i.text.trim(), photoRequired: !!i.photoRequired })).filter(i => i.text);
+  if (!name) { err.textContent = 'ჩაწერეთ ჩეკლისტის სახელი.'; return; }
+  if (!weekdays.length) { err.textContent = 'აირჩიეთ ერთი დღე მაინც.'; return; }
+  if (start && due && start >= due) { err.textContent = 'დაწყების დრო ვადაზე ადრე უნდა იყოს.'; return; }
+  if (roles.length < 3) { err.textContent = 'აირჩიეთ ფლორისტი ან კურიერი (ან ორივე).'; return; }
+  if (!items.length) { err.textContent = 'დაამატეთ მინიმუმ ერთი პუნქტი.'; return; }
+  const body = { name, shop: $('#clte-shop').value, weekdays, startTime: start, dueTime: due, roles, active: $('#clte-active').checked, items };
+  setBusy(btn, true, 'შენახვა');
+  try {
+    const id = CL.tpl.editing;
+    const { template } = await api(id ? `checklists/templates/${id}` : 'checklists/templates', { method: id ? 'PUT' : 'POST', body });
+    const l = CL.tpl.list || []; CL.tpl.list = id ? l.map(t => t.id === template.id ? template : t) : [...l, template];
+    $('#dlg-cltedit').close(); renderClTemplates(); toast('შაბლონი შენახულია.'); maybeSync(0);
+  } catch (ex) { err.textContent = ex.message; }
+  finally { setBusy(btn, false, 'შენახვა'); }
+});
+$$('#dlg-more [data-act]').forEach(b => b.addEventListener('click', () => { $('#dlg-more').close(); b.dataset.act === 'cl-hist' ? openClHistory() : openClTemplates(); }));
 
 let booted = false;
 function startUI() {

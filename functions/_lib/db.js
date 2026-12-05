@@ -34,6 +34,20 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_task_comments_task ON task_comments(task_id, id)`,
   `CREATE TABLE IF NOT EXISTS task_media (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, comment_id INTEGER REFERENCES task_comments(id) ON DELETE CASCADE, media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE)`,
   `CREATE INDEX IF NOT EXISTS idx_task_media_task ON task_media(task_id)`,
+  // v9: ჩეკლისტები. შაბლონი (checklist_templates + checklist_items) იძლევა დღის ეგზემპლარს (checklist_runs) — ის შექმნისას შაბლონის ასლს იღებს (სახელი, ვადა, პუნქტები),
+  // ამიტომ შაბლონის შემდგომი ცვლილება გასულ დღეებს არ ეხება. ეგზემპლარი შეიქმნება „ზარმაცად“: პირველივე ნახვისას, თარიღისა და მაღაზიის მიხედვით (UNIQUE).
+  // weekdays — ციფრები 0–6 (0 = კვირა); roles — მძიმით გამოყოფილი როლები. checklist_log ინახავს ყოველ მონიშვნას და მოხსნას (ვინ, როდის).
+  `CREATE TABLE IF NOT EXISTS checklist_templates (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, shop TEXT NOT NULL DEFAULT 'both' CHECK (shop IN ('mono','friends','both')), weekdays TEXT NOT NULL DEFAULT '0123456', start_time TEXT, due_time TEXT, roles TEXT NOT NULL DEFAULT 'owner,manager,florist', active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0, created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE TABLE IF NOT EXISTS checklist_items (id INTEGER PRIMARY KEY AUTOINCREMENT, template_id INTEGER NOT NULL REFERENCES checklist_templates(id) ON DELETE CASCADE, position INTEGER NOT NULL, text TEXT NOT NULL, photo_required INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS idx_checklist_items_tpl ON checklist_items(template_id, position)`,
+  `CREATE TABLE IF NOT EXISTS checklist_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, template_id INTEGER REFERENCES checklist_templates(id) ON DELETE SET NULL, date TEXT NOT NULL, shop TEXT NOT NULL CHECK (shop IN ('mono','friends')), name TEXT NOT NULL, start_time TEXT, due_time TEXT, roles TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (template_id, date, shop))`,
+  `CREATE INDEX IF NOT EXISTS idx_checklist_runs_date ON checklist_runs(date)`,
+  `CREATE TABLE IF NOT EXISTS checklist_run_items (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES checklist_runs(id) ON DELETE CASCADE, position INTEGER NOT NULL, text TEXT NOT NULL, photo_required INTEGER NOT NULL DEFAULT 0, checked INTEGER NOT NULL DEFAULT 0, checked_by INTEGER REFERENCES users(id), checked_at TEXT)`,
+  `CREATE INDEX IF NOT EXISTS idx_checklist_run_items_run ON checklist_run_items(run_id, position)`,
+  `CREATE TABLE IF NOT EXISTS checklist_log (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES checklist_runs(id) ON DELETE CASCADE, item_id INTEGER NOT NULL REFERENCES checklist_run_items(id) ON DELETE CASCADE, action TEXT NOT NULL CHECK (action IN ('check','uncheck')), user_id INTEGER REFERENCES users(id), at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE INDEX IF NOT EXISTS idx_checklist_log_run ON checklist_log(run_id, id)`,
+  `CREATE TABLE IF NOT EXISTS checklist_media (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL REFERENCES checklist_run_items(id) ON DELETE CASCADE, media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE)`,
+  `CREATE INDEX IF NOT EXISTS idx_checklist_media_item ON checklist_media(item_id)`,
   `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, login TEXT NOT NULL UNIQUE, pw_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner','manager','florist','courier')), shop TEXT NOT NULL DEFAULT 'both' CHECK (shop IN ('mono','friends','both')), active INTEGER NOT NULL DEFAULT 1, session_ver INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 
@@ -62,8 +76,25 @@ async function seedOwner(db, env) {
   await db.prepare(`INSERT INTO users (name, login, pw_hash, role, shop) SELECT ?, ?, ?, 'owner', 'both' WHERE NOT EXISTS (SELECT 1 FROM users)`).bind(OWNER_NAME, OWNER_LOGIN, hash).run();
 }
 
+// v9: ნაგულისხმევი ჩეკლისტები (ერთხელ; შემდეგ რედაქტირებადია და წაშლილი აღარ დაბრუნდება). ორივე მაღაზიისთვის, მხოლოდ თანამშრომლებისთვის (კურიერისთვის არა).
+const DEFAULT_CHECKLISTS = [
+  { name: 'გახსნა', due: '10:00', items: [['შუქი და კონდიციონერი'], ['ვიტრინის შემოწმება'], ['ყვავილების წყლის გამოცვლა'], ['მაცივრის ტემპერატურა', 1], ['სალაროს გახსნა'], ['Wolt/Glovo ტაბლეტის ჩართვა']] },
+  { name: 'დახურვა', due: '21:00', items: [['ჩამოწერების ჩაწერა'], ['სალაროს დახურვა'], ['დასუფთავება'], ['მაცივარი დახურულია'], ['შუქი და კარი ჩაკეტილია', 1]] },
+];
+async function seedChecklists(db) {
+  // ყველაფერი ერთ batch-ში; ყოველი ჩასმა იცავს meta-ს გასაღები (ბოლოს ისმება), ამიტომ ორი isolate-ის შეჯიბრში დუბლიკატები არ გაჩნდება
+  const NOT_SEEDED = `NOT EXISTS (SELECT 1 FROM meta WHERE key = 'checklists_seeded')`;
+  const stmts = [];
+  DEFAULT_CHECKLISTS.forEach((t, k) => {
+    stmts.push(db.prepare(`INSERT INTO checklist_templates (name, shop, weekdays, due_time, roles, sort) SELECT ?, 'both', '0123456', ?, 'owner,manager,florist', ? WHERE ${NOT_SEEDED}`).bind(t.name, t.due, k + 1));
+    t.items.forEach(([text, photo], i) => stmts.push(db.prepare(`INSERT INTO checklist_items (template_id, position, text, photo_required) SELECT (SELECT MAX(id) FROM checklist_templates), ?, ?, ? WHERE ${NOT_SEEDED}`).bind(i + 1, text, photo ? 1 : 0)));
+  });
+  stmts.push(db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('checklists_seeded', datetime('now'))`));
+  await db.batch(stmts);
+}
+
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '8';
+export const SCHEMA_VERSION = '9';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {
@@ -84,6 +115,7 @@ export function ensureSchema(env) {
       if (r.meta.changes) {
         await db.batch(DEFAULT_FLOWERS.map(n => db.prepare('INSERT OR IGNORE INTO flowers (name) VALUES (?)').bind(n)));
       }
+      await seedChecklists(db);
       await db.prepare(`INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(SCHEMA_VERSION).run();
     })().catch(e => { ready = null; throw e; });
   }

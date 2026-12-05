@@ -1,12 +1,12 @@
 // დავალებები: ვალიდაცია და უფლებები (სერვერზე; UI-ს ღილაკების დამალვა მხოლოდ მოსახერხებლობისთვისაა).
 import { HttpError, forbidden, TASK_SELECT, taskOut } from './db.js';
-import { bucket } from './media.js';
+import { removeMediaRows, PHOTO_MAX } from './media.js';
 
 export const TASK_STATUSES = ['todo', 'doing', 'done'];
 export const PRIORITIES = ['normal', 'important', 'urgent'];
 export const TASK_SHOPS = ['mono', 'friends'];
 export const MAX_TASK_PHOTOS = 40;
-export const PHOTO_MAX = 25 * 1024 ** 2;   // ერთი ფოტო ≤ 25 MB (ბრაუზერი წინასწარ ამცირებს)
+export { PHOTO_MAX };
 
 export const isMgr = u => u.role === 'owner' || u.role === 'manager';
 const has = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k);
@@ -93,11 +93,7 @@ export const loadTask = async (db, id) => taskOut(await getTaskRow(db, id));
 // დავალების ფოტოების წაშლა (R2 + media; task_media იშლება cascade-ით). mediaIds — კონკრეტული, ან null = ყველა ამ დავალების
 export async function dropPhotos(env, db, where, binds) {
   const { results } = await db.prepare(`SELECT m.id, m.r2_key, m.thumb_key FROM media m WHERE m.id IN (SELECT media_id FROM task_media WHERE ${where})`).bind(...binds).all();
-  if (!results.length) return 0;
-  await db.batch(results.map(r => db.prepare('DELETE FROM media WHERE id = ?').bind(r.id)));
-  const M = bucket(env);
-  await Promise.all(results.flatMap(r => [M.delete(r.r2_key), r.thumb_key ? M.delete(r.thumb_key) : null]).filter(Boolean).map(p => p.catch(() => {})));
-  return results.length;
+  return removeMediaRows(env, results);
 }
 
 export { forbidden };
