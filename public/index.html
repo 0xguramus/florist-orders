@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=18">
-<script src="/app.js?v=18" defer></script>
-<script src="/install.js?v=18" defer></script>
+<link rel="stylesheet" href="/style.css?v=19">
+<script src="/app.js?v=19" defer></script>
+<script src="/install.js?v=19" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -153,6 +153,7 @@
   <!-- დაფა -->
   <section id="view-tasks" class="view">
     <h2>დავალებები</h2>
+    <p class="sh-today" id="sh-today-tasks" hidden></p>
     <section class="cl-card" id="cl-card" aria-label="დღის ჩეკლისტები" hidden></section>
     <form class="qadd" id="task-quick" autocomplete="off">
       <input id="tq-title" type="text" maxlength="200" placeholder="ახალი დავალება…" enterkeyhint="done" aria-label="ახალი დავალება">
@@ -167,6 +168,7 @@
 
   <section id="view-board" class="view">
     <h2>დაფა</h2>
+    <p class="sh-today" id="sh-today-board" hidden></p>
     <div class="chips bf" id="bf-who" role="tablist" aria-label="ვისი"></div>
     <div class="chips bf" id="bf-shop" role="tablist" aria-label="მაღაზია"></div>
     <div class="bf-date">
@@ -251,6 +253,30 @@
     <div id="media-empty" class="card muted-card" hidden></div>
   </section>
 
+
+  <!-- ცვლების განრიგი -->
+  <section id="view-shifts" class="view">
+    <button type="button" class="link back" id="shifts-back"><svg class="ic"><use href="#i-chev-l"/></svg>უკან</button>
+    <h2>ცვლების განრიგი</h2>
+    <div class="sh-nav">
+      <button type="button" class="icon-btn lg" id="sh-prev" aria-label="წინა კვირა"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <div class="sh-nav-mid">
+        <b id="sh-week-label">კვირა</b>
+        <button type="button" class="link" id="sh-this" hidden>ეს კვირა</button>
+      </div>
+      <button type="button" class="icon-btn lg" id="sh-next" aria-label="შემდეგი კვირა"><svg class="ic" style="transform:scaleX(-1)"><use href="#i-chev-l"/></svg></button>
+    </div>
+    <div class="chips bf" id="sh-who" role="tablist" aria-label="ვისი"></div>
+    <div class="chips bf" id="sh-shop" role="tablist" aria-label="მაღაზია"></div>
+    <div class="sh-actions" id="sh-actions" hidden>
+      <button type="button" class="btn primary sm" id="sh-add"><svg class="ic"><use href="#i-plus"/></svg>ცვლა</button>
+      <button type="button" class="btn ghost sm" id="sh-repeat">სწრაფი დამატება</button>
+      <button type="button" class="btn ghost sm" id="sh-copy">წინა კვირის კოპირება</button>
+      <button type="button" class="btn ghost sm" id="sh-presets">მზა ცვლები</button>
+    </div>
+    <div id="sh-grid"></div>
+  </section>
+
   <!-- თანამშრომლები (მხოლოდ მფლობელი) -->
   <section id="view-staff" class="view">
     <button type="button" class="link back" id="staff-back"><svg class="ic"><use href="#i-chev-l"/></svg>უკან</button>
@@ -278,6 +304,7 @@
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="more-list">
+      <button type="button" data-go="shifts"><svg class="ic"><use href="#i-cal"/></svg><span>ცვლების განრიგი</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="writeoff"><svg class="ic"><use href="#i-waste"/></svg><span>ჩამოწერები</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="summary"><svg class="ic"><use href="#i-chart"/></svg><span>შეჯამება</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="media"><svg class="ic"><use href="#i-media"/></svg><span>საცავი</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
@@ -406,6 +433,98 @@
     <div class="actions">
       <button type="button" class="btn ghost" data-close>გაუქმება</button>
       <button type="submit" class="btn primary full" id="clte-save">შენახვა</button>
+    </div>
+  </form>
+</dialog>
+
+
+<!-- ცვლა -->
+<dialog id="dlg-shift">
+  <form class="dlg" id="sh-form" autocomplete="off" novalidate>
+    <div class="dlg-h">
+      <h3 id="shf-title">ახალი ცვლა</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <label>თანამშრომელი<select id="shf-user" required></select></label>
+    <label>მაღაზია
+      <select id="shf-shop"><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
+    </label>
+    <label>თარიღი<input id="shf-date" type="date" required></label>
+    <div class="od-sec">მზა ცვლა</div>
+    <div class="chips" id="shf-presets" role="tablist" aria-label="მზა ცვლები"></div>
+    <div class="grid2">
+      <label>დაწყება<input id="shf-start" type="time" required></label>
+      <label>დასრულება<input id="shf-end" type="time" required></label>
+    </div>
+    <label>შენიშვნა <span class="opt">არასავალდებულო</span><input id="shf-note" type="text" maxlength="200" placeholder="მაგ., მხოლოდ ვიტრინა"></label>
+    <p class="sh-warn" id="shf-warn" hidden></p>
+    <small class="err" id="shf-err"></small>
+    <div class="actions">
+      <button type="button" class="btn danger" id="shf-del" hidden>წაშლა</button>
+      <button type="button" class="btn ghost" data-close>გაუქმება</button>
+      <button type="submit" class="btn primary full" id="shf-save">შენახვა</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- სწრაფი დამატება: ერთი თანამშრომელი, არჩეული კვირის დღეები, ერთი და იგივე საათები -->
+<dialog id="dlg-shrep">
+  <form class="dlg" id="shr-form" autocomplete="off" novalidate>
+    <div class="dlg-h">
+      <h3>სწრაფი დამატება</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <p class="hint">აირჩიეთ თანამშრომელი, მაღაზია, კვირის დღეები და საათები. ცვლები ამ კვირის შესაბამის დღეებზე დაემატება.</p>
+    <label>თანამშრომელი<select id="shr-user" required></select></label>
+    <label>მაღაზია
+      <select id="shr-shop"><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
+    </label>
+    <div class="od-sec">კვირის დღეები</div>
+    <div class="wd-row" id="shr-days"></div>
+    <div class="od-sec">მზა ცვლა</div>
+    <div class="chips" id="shr-presets" role="tablist" aria-label="მზა ცვლები"></div>
+    <div class="grid2">
+      <label>დაწყება<input id="shr-start" type="time" required></label>
+      <label>დასრულება<input id="shr-end" type="time" required></label>
+    </div>
+    <label>შენიშვნა <span class="opt">არასავალდებულო</span><input id="shr-note" type="text" maxlength="200"></label>
+    <p class="sh-warn" id="shr-warn" hidden></p>
+    <small class="err" id="shr-err"></small>
+    <div class="actions">
+      <button type="button" class="btn ghost" data-close>გაუქმება</button>
+      <button type="submit" class="btn primary full" id="shr-save">დამატება</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- მზა ცვლები -->
+<dialog id="dlg-shpre">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h3>მზა ცვლები</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <p class="hint">ამ სიიდან ირჩევთ საათებს ახალი ცვლის დამატებისას. სახელი და დრო შეგიძლიათ შეცვალოთ.</p>
+    <div id="shp-list"></div>
+    <button type="button" class="btn primary full" id="shp-new"><svg class="ic"><use href="#i-plus"/></svg>ახალი მზა ცვლა</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-shpredit">
+  <form class="dlg" id="shp-form" autocomplete="off" novalidate>
+    <div class="dlg-h">
+      <h3 id="shpe-title">ახალი მზა ცვლა</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <label>სახელი<input id="shpe-name" type="text" maxlength="60" placeholder="მაგ., დილის ცვლა" required></label>
+    <div class="grid2">
+      <label>დაწყება<input id="shpe-start" type="time" required></label>
+      <label>დასრულება<input id="shpe-end" type="time" required></label>
+    </div>
+    <small class="err" id="shpe-err"></small>
+    <div class="actions">
+      <button type="button" class="btn ghost" data-close>გაუქმება</button>
+      <button type="submit" class="btn primary full" id="shpe-save">შენახვა</button>
     </div>
   </form>
 </dialog>

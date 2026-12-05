@@ -174,3 +174,23 @@ CREATE TABLE IF NOT EXISTS checklist_media (
   media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_checklist_media_item ON checklist_media(item_id);
+
+-- ===== phase 5: shift schedule (schema v10) =====
+CREATE TABLE IF NOT EXISTS shift_presets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS shifts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  shop TEXT NOT NULL CHECK (shop IN ('mono','friends')),
+  date TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_shifts_date ON shifts(date, shop);
+CREATE INDEX IF NOT EXISTS idx_shifts_user ON shifts(user_id, date);

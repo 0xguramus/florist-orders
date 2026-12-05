@@ -616,3 +616,59 @@ textarea::placeholder{color:var(--mu);opacity:.7}
 .cl-win{display:block;margin-top:6px;font-size:12.5px;font-weight:600;color:var(--mu)}
 .cl-card .cl-row{min-height:0;padding:10px 12px}
 .cl-card .cl-top{margin-bottom:6px}
+
+/* ---------- ცვლების განრიგი ---------- */
+.sh-today{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;padding:10px 12px;background:var(--card);border-radius:var(--r);box-shadow:var(--sh);font-size:13.5px}
+.sh-today[hidden]{display:none}
+.sh-tl{font-weight:700;color:var(--mu);margin-right:4px;flex:none}
+.sh-tp{display:inline-flex;align-items:center;gap:6px;background:var(--field);border-radius:999px;padding:5px 10px 5px 6px;font-weight:500}
+.sh-tp.mine{background:var(--ac-2);color:var(--ac)}
+.sh-tp b{font-weight:700}
+.sh-nav{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.sh-nav-mid{flex:1;min-width:0;text-align:center}
+.sh-nav-mid b{display:block;font-size:16px}
+.sh-nav-mid .link{margin-top:2px}
+.sh-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.sh-actions .btn{flex:1 0 auto}
+.sh-desk{display:grid;grid-template-columns:64px repeat(7,minmax(0,1fr));gap:4px;margin-top:4px}
+.sh-h,.sh-corner,.sh-lab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:6px 2px;font-size:11.5px;font-weight:700;color:var(--mu)}
+.sh-h.today{color:var(--ac)}
+.sh-dn{text-transform:none;letter-spacing:.01em}
+.sh-dd{font-size:16px;font-weight:800;color:var(--tx)}
+.sh-h.today .sh-dd{color:var(--ac)}
+.sh-lab{justify-content:flex-start;padding-top:10px}
+.sh-cell{min-height:86px;background:var(--card);border-radius:12px;padding:4px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--sh)}
+.sh-cell.today{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--ac) 45%,transparent),var(--sh)}
+.sh-add{border:1.5px dashed var(--bd);background:transparent;color:var(--mu);border-radius:10px;min-height:32px;margin-top:auto;display:grid;place-items:center}
+.sh-add .ic{width:16px;height:16px}
+.sh-add:active{background:var(--ac-2);color:var(--ac)}
+.sh-chip{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;width:100%;text-align:left;font:inherit;font-size:12px;font-weight:600;border:0;background:var(--field);border-radius:10px;padding:6px 8px;color:var(--tx);min-height:44px;position:relative}
+.sh-chip.mine{background:var(--ac-2)}
+.sh-chip.ov{background:color-mix(in srgb,var(--due-soon) 16%,var(--field));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--due-soon) 55%,transparent)}
+.sh-cn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sh-ct{font-variant-numeric:tabular-nums;font-weight:700;color:var(--mu);white-space:nowrap}
+.sh-ov{position:absolute;top:-4px;right:-4px;width:16px;height:16px;border-radius:50%;background:var(--due-soon);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center}
+.sh-mob{display:none;margin-top:4px}
+.sh-day{background:var(--card);border-radius:16px;padding:0 0 8px;margin-bottom:10px;box-shadow:var(--sh)}
+.sh-day>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:12px 14px;cursor:pointer;font-size:15px}
+.sh-day>summary::-webkit-details-marker{display:none}
+.sh-day>summary b{flex:1}
+.sh-day.today{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--ac) 45%,transparent),var(--sh)}
+.sh-block{padding:0 10px 8px}
+.sh-blab{font-size:12px;font-weight:700;color:var(--mu);margin:4px 2px 6px}
+.sh-mob .sh-cell{min-height:0;box-shadow:none;background:transparent;padding:0;gap:6px}
+.sh-mob .sh-add{min-height:44px}
+.sh-warn{margin:0 0 10px;padding:10px 12px;border-radius:12px;background:var(--warn-bg);color:var(--warn-tx);font-size:13.5px;font-weight:500;line-height:1.4}
+.sh-warn[hidden]{display:none}
+#shf-presets,#shr-presets{margin-bottom:12px}
+@media (max-width:700px){
+  .sh-desk{display:none}
+  .sh-mob{display:block}
+}
+@media (min-width:701px){
+  .sh-mob{display:none}
+}
+.sh-desk .sh-chip{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:5px;row-gap:0;align-items:center;min-height:0;padding:5px}
+.sh-desk .sh-chip .av{grid-row:1/3;width:18px;height:18px;font-size:10px}
+.sh-desk .sh-cn{white-space:nowrap;max-width:100%}
+.sh-desk .sh-ct{grid-column:2;font-size:10.5px;letter-spacing:-.03em}

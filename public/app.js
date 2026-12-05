@@ -39,7 +39,7 @@ async function apiRaw(path, method, body) {
 }
 
 /* ---------- მონაცემები ---------- */
-const db = { flowers: [], orders: [], writeoffs: [], team: [], tasks: [], cl: { date: null, runs: [] } };
+const db = { flowers: [], orders: [], writeoffs: [], team: [], tasks: [], cl: { date: null, runs: [] }, shifts: { date: null, today: [] } };
 /* ---------- მომხმარებელი და უფლებები (სერვერი მაინც თვითონ ამოწმებს; აქ მხოლოდ ზედმეტი ღილაკები იმალება) ---------- */
 let ME = null;
 const ROLE_KA = { owner: 'მფლობელი', manager: 'მენეჯერი', florist: 'ფლორისტი', courier: 'კურიერი' };
@@ -110,7 +110,7 @@ const flowerName = id => db.flowers.find(f => sameId(f.id, id))?.name;
 const CACHE_KEY = 'ft:data:v1';
 function saveCache() {
   if (!booted) return;
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, orders: db.orders, writeoffs: db.writeoffs, team: db.team, tasks: db.tasks, checklists: db.cl })); } catch {}
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, orders: db.orders, writeoffs: db.writeoffs, team: db.team, tasks: db.tasks, checklists: db.cl, shifts: db.shifts })); } catch {}
 }
 function loadCache() {
   try {
@@ -120,7 +120,7 @@ function loadCache() {
   return null;
 }
 function clearCache() { try { localStorage.removeItem(CACHE_KEY); } catch {} }
-function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; db.cl = d.checklists || { date: null, runs: [] }; }
+function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; db.cl = d.checklists || { date: null, runs: [] }; db.shifts = d.shifts || { date: null, today: [] }; }
 
 // ერთი მოთხოვნა (/api/bootstrap) ყველაფრისთვის; შედეგი მხოლოდ მაშინ ვრცელდება, თუ შუალედში ლოკალური ცვლილება არ მომხდარა
 let lastSync = 0, syncing = null;
@@ -131,6 +131,7 @@ function sync() {
       if (seq !== mutSeq || inflight) return; // ძველი პასუხია — შემდეგ ჯერზე
       applyData(d); lastSync = Date.now(); saveCache();
       applyRole(); refreshSelects(); renderCurrent();
+      renderWhoToday();
       if ($('#dlg-cl').open) renderChecklist();
     }).finally(() => { syncing = null; });
   }
@@ -143,7 +144,7 @@ function maybeSync(maxAge = 30000) {
 }
 function renderCurrent() {
   const v = document.body.dataset.view;
-  if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks();
+  if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts();
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
@@ -200,7 +201,7 @@ const woRange = makeRange($('#range-writeoffs'), { initial: 'all', withAll: true
 const summaryRange = makeRange($('#range-summary'), { initial: 'today', onChange: () => renderSummary() });
 
 /* ---------- ნავიგაცია ---------- */
-const MORE_VIEWS = ['writeoff', 'summary', 'media'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
+const MORE_VIEWS = ['writeoff', 'summary', 'media', 'shifts'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
 function show(view) {
   if ((view === 'staff' && !can.users) || (view === 'media' && !can.media) || (view === 'writeoff' && !can.writeoffs) || (view === 'summary' && !can.writeoffs)) view = 'orders';
   const tabOf = MORE_VIEWS.includes(view) ? 'more' : view;
@@ -711,7 +712,7 @@ function bCard(o) {
   </article>`;
 }
 function renderBoard() {
-  ensureBoardUI();
+  ensureBoardUI(); renderWhoToday();
   const boardEl = $('#board'), left = boardEl.scrollLeft;
   const { list, hidden } = boardFilter();
   const note = $('#board-note');
@@ -916,7 +917,7 @@ function tCard(t) {
   </article>`;
 }
 function renderTasks() {
-  ensureTasksUI(); ensureClUI(); updateTaskBadge(); renderChecklistCard();
+  ensureTasksUI(); ensureClUI(); updateTaskBadge(); renderWhoToday(); renderChecklistCard();
   const g = taskGroups(), box = $('#tasks');
   const total = TGROUPS.reduce((s, [k]) => s + g[k].length, 0);
   box.innerHTML = total ? TGROUPS.filter(([k]) => g[k].length).map(([k, title]) =>
@@ -1602,7 +1603,7 @@ function applyRole() {
   $('#btn-account').title = `${ME.name} · ${meta}`;
   $('#btn-staff').hidden = !can.users; $('#btn-acct-staff').hidden = !can.users;
   // ჩანართები: კურიერს მხოლოდ შეკვეთები (ნახვა)
-  $$('.tab').forEach(t => { t.hidden = t.dataset.view === 'more' && !can.media && !can.writeoffs; });
+  $$('.tab').forEach(t => { t.hidden = false; }); // „მეტი“ ყველას ჭირდება (განრიგი)
   updateTaskBadge();
   $('.tabbar').hidden = $$('.tab:not([hidden])').length < 2;
   $('#order-form').hidden = !can.write;
@@ -2028,6 +2029,308 @@ $('#clt-form').addEventListener('submit', async e => {
   finally { setBusy(btn, false, 'შენახვა'); }
 });
 $$('#dlg-more [data-act]').forEach(b => b.addEventListener('click', () => { $('#dlg-more').close(); b.dataset.act === 'cl-hist' ? openClHistory() : openClTemplates(); }));
+
+/* ---------- ცვლების განრიგი ---------- */
+const SH = { week: null, shifts: [], presets: [], loaded: false, who: 'all', shop: 'all', ready: false, editing: null, preEdit: null };
+const DAY_KA = ['კვირა', 'ორშაბათი', 'სამშაბათი', 'ოთხშაბათი', 'ხუთშაბათი', 'პარასკევი', 'შაბათი'];
+const shWeekStart = d => { const n = new Date(d + 'T00:00:00Z').getUTCDay(); return new Date(Date.parse(d + 'T00:00:00Z') - ((n + 6) % 7) * 864e5).toISOString().slice(0, 10); };
+const shShift = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const shDays = mon => Array.from({ length: 7 }, (_, i) => shShift(mon, i));
+const shWd = d => new Date(d + 'T00:00:00Z').getUTCDay();
+const shRange = s => `${s.start}–${s.end}`;
+const shRangeShort = s => (s.start.endsWith(':00') && s.end.endsWith(':00')) ? `${s.start.slice(0, 2)}–${s.end.slice(0, 2)}` : shRange(s);
+const shMine = s => sameId(s.userId, ME.id);
+const shInShop = (s, shop) => shop === 'all' || s.shop === shop;
+// იკვეთება, თუ საათები იკვეთება (15:00-ზე გადაბმა გადაფარვა არ არის)
+const shOverlap = (a, b) => a.userId === b.userId && a.date === b.date && a.id !== b.id && a.start < b.end && b.start < a.end;
+const shHasOverlap = s => SH.shifts.some(x => shOverlap(s, x));
+const shOverlapsOf = s => SH.shifts.filter(x => shOverlap(s, x));
+const shVisible = () => SH.shifts.filter(s => (SH.who !== 'mine' || shMine(s)) && shInShop(s, SH.shop));
+
+function shWeekTitle(mon) {
+  const sun = shShift(mon, 6), a = new Date(mon + 'T00:00:00Z'), b = new Date(sun + 'T00:00:00Z');
+  const same = a.getUTCMonth() === b.getUTCMonth();
+  const left = `${a.getUTCDate()} ${same ? '' : MONTHS[a.getUTCMonth()] + ' '}`;
+  return `${left}– ${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`;
+}
+function ensureShiftsUI() {
+  if (SH.ready) return;
+  SH.ready = true;
+  SH.week = shWeekStart(tbToday());
+  SH.shop = ME && ME.shop !== 'both' ? ME.shop : 'all';
+  const bind = (el, key, opts) => {
+    el.innerHTML = chipsHtml(opts, SH[key]);
+    el.addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; SH[key] = b.dataset.k; el.innerHTML = chipsHtml(opts, SH[key]); renderShifts(); });
+  };
+  bind($('#sh-who'), 'who', [['all', 'ყველა'], ['mine', 'ჩემი ცვლები']]);
+  bind($('#sh-shop'), 'shop', SHOP_OPTS);
+  $('#sh-prev').onclick = () => { SH.week = shShift(SH.week, -7); loadShifts(); };
+  $('#sh-next').onclick = () => { SH.week = shShift(SH.week, 7); loadShifts(); };
+  $('#sh-this').onclick = () => { SH.week = shWeekStart(tbToday()); loadShifts(); };
+  $('#sh-add').onclick = () => openShiftForm(null, { date: tbToday() });
+  $('#sh-repeat').onclick = openRepeatForm;
+  $('#sh-copy').onclick = copyPrevWeek;
+  $('#sh-presets').onclick = openPresets;
+  $('#shifts-back').onclick = () => show('orders');
+  $('#sh-grid').addEventListener('click', e => {
+    const chip = e.target.closest('[data-sid]'); if (chip) { openShiftForm(SH.shifts.find(s => sameId(s.id, chip.dataset.sid))); return; }
+    const add = e.target.closest('[data-shadd]'); if (add && isMgrRole()) openShiftForm(null, { date: add.dataset.date, shop: add.dataset.shop });
+  });
+}
+async function loadShifts(force) {
+  ensureShiftsUI();
+  const mon = SH.week, sun = shShift(mon, 6);
+  if (!force && SH.loaded && SH.from === mon) { renderShifts(); return; }
+  try {
+    const d = await apiRaw(`shifts?from=${mon}&to=${sun}`, 'GET');
+    if (SH.week !== mon) return;
+    SH.shifts = d.shifts; SH.presets = d.presets; SH.from = mon; SH.loaded = true;
+    const today = tbToday();
+    if (mon <= today && today <= sun) {
+      db.shifts = { date: today, today: d.shifts.filter(s => s.date === today) };
+      renderWhoToday();
+    }
+  } catch (e) { toast(e.message); if (!SH.loaded) SH.shifts = []; }
+  renderShifts();
+}
+function renderShifts() {
+  ensureShiftsUI();
+  $('#sh-week-label').textContent = shWeekTitle(SH.week);
+  $('#sh-this').hidden = SH.week === shWeekStart(tbToday());
+  $('#sh-actions').hidden = !isMgrRole();
+  const mon = SH.week, days = shDays(mon), today = tbToday(), list = shVisible();
+  const shops = SH.shop === 'all' ? ['mono', 'friends'] : [SH.shop];
+  const cell = (date, shop) => {
+    const items = list.filter(s => s.date === date && s.shop === shop);
+    const add = isMgrRole() ? `<button type="button" class="sh-add" data-shadd data-date="${date}" data-shop="${shop}" aria-label="ცვლის დამატება"><svg class="ic"><use href="#i-plus"/></svg></button>` : '';
+    return `<div class="sh-cell${date === today ? ' today' : ''}">${items.map(shChip).join('')}${add}</div>`;
+  };
+  // ფართო ეკრანი: ცხრილი (მაღაზია × დღე); ვიწრო: დღეების სია
+  const head = `<div class="sh-corner"></div>` + days.map(d => {
+    const dt = new Date(d + 'T00:00:00Z');
+    return `<div class="sh-h${d === today ? ' today' : ''}"><span class="sh-dn">${DAY_KA[shWd(d)].slice(0, 3)}</span><span class="sh-dd">${dt.getUTCDate()}</span></div>`;
+  }).join('');
+  const rows = shops.map(shop => `<div class="sh-lab"><span class="shop-b">${esc(SHOP_SHORT[shop])}</span></div>${days.map(d => cell(d, shop)).join('')}`).join('');
+  const desk = `<div class="sh-desk sh-cols-${shops.length}">${head}${rows}</div>`;
+  const mob = `<div class="sh-mob">${days.map(d => {
+    const dt = new Date(d + 'T00:00:00Z');
+    const n = list.filter(s => s.date === d).length;
+    const opened = d === today || (SH.who === 'mine' && list.some(x => x.date === d));
+    return `<details class="sh-day${d === today ? ' today' : ''}" ${opened ? 'open' : ''}>
+      <summary><b>${esc(DAY_KA[shWd(d)])}, ${dt.getUTCDate()} ${MONTHS[dt.getUTCMonth()]}</b>${d === today ? '<span class="badge you">დღეს</span>' : ''}<span class="cnt">${n}</span></summary>
+      ${shops.map(shop => `<div class="sh-block"><div class="sh-blab">${esc(SHOP_KA[shop])}</div>${cell(d, shop)}</div>`).join('')}
+    </details>`;
+  }).join('')}</div>`;
+  const empty = !list.length ? `<p class="muted-card">${SH.who === 'mine' ? 'ამ კვირაში თქვენი ცვლა არ არის.' : 'ამ კვირაში ცვლა ჯერ არ არის.'}</p>` : '';
+  $('#sh-grid').innerHTML = empty + desk + mob;
+}
+
+const shChip = s => {
+  const ov = shHasOverlap(s);
+  return `<button type="button" class="sh-chip${ov ? ' ov' : ''}${shMine(s) ? ' mine' : ''}" data-sid="${s.id}" ${ov ? 'title="ეს ცვლა სხვა ცვლას ემთხვევა"' : ''}>
+    ${avatar(s.name, s.userId)}<span class="sh-cn">${esc(s.name)}</span><span class="sh-ct">${esc(shRangeShort(s))}</span>
+    ${ov ? '<span class="sh-ov" aria-label="გადაფარვა">!</span>' : ''}</button>`;
+};
+
+function renderWhoToday() {
+  const today = tbToday();
+  const list = (db.shifts?.date === today ? db.shifts.today : []).slice().sort((a, b) => a.start.localeCompare(b.start) || a.shop.localeCompare(b.shop));
+  const html = list.length
+    ? `<span class="sh-tl">დღეს მუშაობენ</span>` + list.map(s => `<span class="sh-tp${shMine(s) ? ' mine' : ''}">${avatar(s.name, s.userId)}<b>${esc(s.name)}</b> ${esc(shRange(s))} <span class="shop-b">${esc(SHOP_SHORT[s.shop] || '')}</span></span>`).join('')
+    : '';
+  for (const id of ['sh-today-tasks', 'sh-today-board']) {
+    const el = $('#' + id); if (!el) continue;
+    el.hidden = !list.length; el.innerHTML = html;
+  }
+}
+
+const fillUserSel = (sel, picked, shopHint) => {
+  const extra = picked && !db.team.some(t => sameId(t.id, picked.userId)) ? `<option value="${picked.userId}" selected>${esc(picked.name)}</option>` : '';
+  sel.innerHTML = `<option value="">თანამშრომელი…</option>${db.team.map(t => `<option value="${t.id}"${picked && sameId(t.id, picked.userId) ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}${extra}`;
+};
+const fillPresets = (el, startEl, endEl) => {
+  el.innerHTML = (SH.presets || []).map(p => `<button type="button" class="chip" data-ps="${p.start}|${p.end}">${esc(p.name)}</button>`).join('');
+  el.onclick = e => {
+    const b = e.target.closest('[data-ps]'); if (!b) return;
+    const [a, c] = b.dataset.ps.split('|'); startEl.value = a; endEl.value = c;
+    $$('.chip', el).forEach(x => x.classList.toggle('active', x === b));
+    startEl.dispatchEvent(new Event('input'));
+  };
+};
+const defaultShopFor = userId => {
+  const u = db.team.find(t => sameId(t.id, userId));
+  if (u && u.shop !== 'both') return u.shop;
+  if (ME.shop !== 'both') return ME.shop;
+  return 'mono';
+};
+
+function openShiftForm(s, seed = {}) {
+  if (!isMgrRole() && !s) return;
+  SH.editing = s ? s.id : null;
+  $('#shf-title').textContent = s ? (isMgrRole() ? 'ცვლის რედაქტირება' : 'ცვლა') : 'ახალი ცვლა';
+  fillUserSel($('#shf-user'), s);
+  $('#shf-shop').value = s?.shop || seed.shop || defaultShopFor(s?.userId);
+  $('#shf-date').value = s?.date || seed.date || tbToday();
+  $('#shf-start').value = s?.start || ''; $('#shf-end').value = s?.end || '';
+  $('#shf-note').value = s?.note || ''; $('#shf-err').textContent = '';
+  fillPresets($('#shf-presets'), $('#shf-start'), $('#shf-end'));
+  if (s) $$('#shf-presets .chip').forEach(b => b.classList.toggle('active', b.dataset.ps === `${s.start}|${s.end}`));
+  $('#shf-del').hidden = !s || !isMgrRole();
+  $('#shf-save').hidden = !isMgrRole();
+  $$('#sh-form select, #sh-form input').forEach(i => { i.disabled = !isMgrRole(); });
+  $('#shf-warn').hidden = true;
+  updateShiftWarn();
+  $('#dlg-shift').showModal();
+}
+function updateShiftWarn() {
+  const box = $('#shf-warn'); if (!box) return;
+  if (!isMgrRole()) { box.hidden = true; return; }
+  const userId = Number($('#shf-user').value), date = $('#shf-date').value, start = $('#shf-start').value, end = $('#shf-end').value;
+  if (!userId || !date || !start || !end || start >= end) { box.hidden = true; return; }
+  const draft = { id: SH.editing || 0, userId, date, start, end };
+  const ov = SH.shifts.filter(x => shOverlap(draft, x) || (x.date === date && x.userId === userId && x.id !== draft.id && start < x.end && x.start < end));
+  // also consider draft vs loaded; if week doesn't include date, we may miss — server still returns
+  if (!ov.length) { box.hidden = true; return; }
+  box.hidden = false;
+  box.textContent = 'ეს ცვლა იმავე თანამშრომლის სხვა ცვლას ემთხვევა: ' + ov.map(s => `${s.name}, ${s.start}–${s.end} (${SHOP_SHORT[s.shop]})`).join('; ') + '. შენახვა მაინც შეიძლება.';
+}
+['shf-user', 'shf-date', 'shf-start', 'shf-end'].forEach(id => {
+  const el = $('#' + id); if (el) el.addEventListener('input', updateShiftWarn);
+});
+$('#shf-user').addEventListener('change', () => {
+  const u = db.team.find(t => sameId(t.id, $('#shf-user').value));
+  if (u && u.shop !== 'both') $('#shf-shop').value = u.shop;
+  updateShiftWarn();
+});
+$('#sh-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!isMgrRole()) return;
+  const err = $('#shf-err'), btn = $('#shf-save'); err.textContent = '';
+  const body = { userId: Number($('#shf-user').value), shop: $('#shf-shop').value, date: $('#shf-date').value, start: $('#shf-start').value, end: $('#shf-end').value, note: $('#shf-note').value };
+  if (!body.userId) { err.textContent = 'აირჩიეთ თანამშრომელი.'; return; }
+  if (!body.date) { err.textContent = 'მიუთითეთ თარიღი.'; return; }
+  if (!body.start || !body.end) { err.textContent = 'მიუთითეთ დაწყების და დასრულების დრო.'; return; }
+  if (body.start >= body.end) { err.textContent = 'დასრულების დრო დაწყების დროზე გვიან უნდა იყოს.'; return; }
+  setBusy(btn, true, 'შენახვა');
+  try {
+    const id = SH.editing;
+    const res = await api(id ? `shifts/${id}` : 'shifts', { method: id ? 'PUT' : 'POST', body });
+    $('#dlg-shift').close();
+    await loadShifts(true);
+    toast(res.overlaps?.length ? 'ცვლა შენახულია. ყურადღება: სხვა ცვლას ემთხვევა.' : 'ცვლა შენახულია.');
+  } catch (ex) { err.textContent = ex.message; }
+  finally { setBusy(btn, false, 'შენახვა'); }
+});
+$('#shf-del').onclick = async () => {
+  if (!SH.editing || !confirm('წავშალოთ ეს ცვლა? ამ მოქმედებას ვეღარ გააუქმებთ.')) return;
+  try { await api(`shifts/${SH.editing}`, { method: 'DELETE' }); $('#dlg-shift').close(); await loadShifts(true); toast('ცვლა წაიშალა.'); }
+  catch (e) { $('#shf-err').textContent = e.message; }
+};
+
+function openRepeatForm() {
+  fillUserSel($('#shr-user'));
+  $('#shr-shop').value = defaultShopFor();
+  $('#shr-days').innerHTML = WD_KA.map(([n, tx]) => `<button type="button" class="wd${n >= 1 && n <= 5 ? ' on' : ''}" data-wd="${n}" aria-pressed="${n >= 1 && n <= 5}">${tx}</button>`).join('');
+  $('#shr-start').value = ''; $('#shr-end').value = ''; $('#shr-note').value = ''; $('#shr-err').textContent = ''; $('#shr-warn').hidden = true;
+  fillPresets($('#shr-presets'), $('#shr-start'), $('#shr-end'));
+  $('#dlg-shrep').showModal();
+}
+$('#shr-days').addEventListener('click', e => { const b = e.target.closest('[data-wd]'); if (!b) return; const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+$('#shr-user').addEventListener('change', () => { const u = db.team.find(t => sameId(t.id, $('#shr-user').value)); if (u && u.shop !== 'both') $('#shr-shop').value = u.shop; });
+$('#shr-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = $('#shr-err'), btn = $('#shr-save'), warn = $('#shr-warn'); err.textContent = ''; warn.hidden = true;
+  const userId = Number($('#shr-user').value), weekdays = $$('#shr-days .wd.on').map(b => Number(b.dataset.wd));
+  const start = $('#shr-start').value, end = $('#shr-end').value;
+  if (!userId) { err.textContent = 'აირჩიეთ თანამშრომელი.'; return; }
+  if (!weekdays.length) { err.textContent = 'აირჩიეთ ერთი დღე მაინც.'; return; }
+  if (!start || !end) { err.textContent = 'მიუთითეთ დაწყების და დასრულების დრო.'; return; }
+  if (start >= end) { err.textContent = 'დასრულების დრო დაწყების დროზე გვიან უნდა იყოს.'; return; }
+  const mon = SH.week, sun = shShift(mon, 6);
+  const dates = shDays(mon).filter(d => weekdays.includes(shWd(d)));
+  const dups = dates.filter(d => SH.shifts.some(s => s.userId === userId && s.date === d && s.shop === $('#shr-shop').value && s.start === start && s.end === end));
+  const ovDates = dates.filter(d => !dups.includes(d) && SH.shifts.some(s => s.userId === userId && s.date === d && start < s.end && s.start < end));
+  if (ovDates.length || dups.length) {
+    const bits = [];
+    if (dups.length) bits.push(`${dups.length} დღეს იგივე ცვლა უკვე არის და გამოტოვდება`);
+    if (ovDates.length) bits.push(`${ovDates.length} დღეს სხვა ცვლას ემთხვევა`);
+    if (!warn.dataset.ok) {
+      warn.hidden = false; warn.textContent = bits.join('. ') + '. დააჭირეთ „დამატებას“ კიდევ ერთხელ, თუ გსურთ გაგრძელება.';
+      warn.dataset.ok = '1'; return;
+    }
+  }
+  setBusy(btn, true, 'დამატება');
+  try {
+    const res = await api('shifts/repeat', { method: 'POST', body: { userId, shop: $('#shr-shop').value, weekdays, from: mon, to: sun, start, end, note: $('#shr-note').value } });
+    $('#dlg-shrep').close(); delete warn.dataset.ok;
+    await loadShifts(true);
+    const n = res.created.length, sk = res.skipped.length, ov = res.overlaps.length;
+    toast(n ? `დაემატა ${n} ცვლა.${sk ? ' გამოტოვდა ' + sk + '.' : ''}${ov ? ' ზოგი სხვა ცვლას ემთხვევა.' : ''}` : 'ახალი ცვლა არ დაემატა (ყველა უკვე არსებობდა).');
+  } catch (ex) { err.textContent = ex.message; }
+  finally { setBusy(btn, false, 'დამატება'); }
+});
+$('#dlg-shrep').addEventListener('close', () => { delete $('#shr-warn').dataset.ok; });
+
+async function copyPrevWeek() {
+  const mon = SH.week, prev = shShift(mon, -7);
+  let preview;
+  try { preview = await api('shifts/copy-week', { method: 'POST', body: { from: prev, to: mon, preview: true } }); }
+  catch (e) { toast(e.message); return; }
+  if (!preview.copy && !preview.skip) { toast('წინა კვირაში ცვლა არ არის.'); return; }
+  const bits = [`წინა კვირის ${preview.copy} ცვლა დაემატება ამ კვირას`];
+  if (preview.skip) bits.push(`${preview.skip} უკვე არსებობს და გამოტოვდება`);
+  if (preview.overlaps?.length) bits.push(`${preview.overlaps.length} სხვა ცვლას ემთხვევა`);
+  if (!confirm(bits.join('. ') + '. გავაგრძელოთ?')) return;
+  try {
+    const res = await api('shifts/copy-week', { method: 'POST', body: { from: prev, to: mon } });
+    await loadShifts(true);
+    toast(res.created.length ? `დაემატა ${res.created.length} ცვლა.` : 'ახალი ცვლა არ დაემატა.');
+  } catch (e) { toast(e.message); }
+}
+
+async function openPresets() {
+  if (!SH.presets) try { SH.presets = (await apiRaw('shifts/presets', 'GET')).presets; } catch (e) { toast(e.message); }
+  renderPresets(); $('#dlg-shpre').showModal();
+}
+function renderPresets() {
+  const box = $('#shp-list'), l = SH.presets || [];
+  box.innerHTML = l.map(p => `<article class="card cl-tpl" data-id="${p.id}">
+    <div class="card-h"><div class="num">${esc(p.name)}</div><span class="meta">${esc(p.start)}–${esc(p.end)}</span></div>
+    <div class="card-a"><button class="btn ghost sm" data-pedit="${p.id}"><svg class="ic"><use href="#i-edit"/></svg>რედაქტირება</button>
+    <button class="btn danger sm" data-pdel="${p.id}"><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button></div>
+  </article>`).join('') || empty('🕒', 'მზა ცვლა ჯერ არ არის.');
+}
+$('#shp-new').onclick = () => openPresetEditor(null);
+$('#shp-list').addEventListener('click', async e => {
+  const ed = e.target.closest('[data-pedit]'); if (ed) { openPresetEditor(SH.presets.find(p => sameId(p.id, ed.dataset.pedit))); return; }
+  const dl = e.target.closest('[data-pdel]'); if (!dl) return;
+  const p = SH.presets.find(x => sameId(x.id, dl.dataset.pdel)); if (!p) return;
+  if (!confirm(`წავშალოთ მზა ცვლა „${p.name}“? უკვე დანიშნულ ცვლებს ეს არ შეეხება.`)) return;
+  try { await api(`shifts/presets/${p.id}`, { method: 'DELETE' }); SH.presets = SH.presets.filter(x => x.id !== p.id); renderPresets(); toast('მზა ცვლა წაიშალა.'); }
+  catch (err) { toast(err.message); }
+});
+function openPresetEditor(p) {
+  SH.preEdit = p ? p.id : null;
+  $('#shpe-title').textContent = p ? 'მზა ცვლის რედაქტირება' : 'ახალი მზა ცვლა';
+  $('#shpe-name').value = p?.name || ''; $('#shpe-start').value = p?.start || ''; $('#shpe-end').value = p?.end || '';
+  $('#shpe-err').textContent = ''; $('#dlg-shpredit').showModal();
+}
+$('#shp-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = $('#shpe-err'), btn = $('#shpe-save'); err.textContent = '';
+  const body = { name: $('#shpe-name').value.trim(), start: $('#shpe-start').value, end: $('#shpe-end').value };
+  if (!body.name) { err.textContent = 'ჩაწერეთ ცვლის სახელი.'; return; }
+  if (!body.start || !body.end) { err.textContent = 'მიუთითეთ დაწყების და დასრულების დრო.'; return; }
+  if (body.start >= body.end) { err.textContent = 'დასრულების დრო დაწყების დროზე გვიან უნდა იყოს.'; return; }
+  setBusy(btn, true, 'შენახვა');
+  try {
+    const id = SH.preEdit;
+    const { preset } = await api(id ? `shifts/presets/${id}` : 'shifts/presets', { method: id ? 'PUT' : 'POST', body });
+    const l = SH.presets || []; SH.presets = id ? l.map(p => p.id === preset.id ? preset : p) : [...l, preset];
+    $('#dlg-shpredit').close(); renderPresets(); toast('მზა ცვლა შენახულია.');
+  } catch (ex) { err.textContent = ex.message; }
+  finally { setBusy(btn, false, 'შენახვა'); }
+});
 
 let booted = false;
 function startUI() {

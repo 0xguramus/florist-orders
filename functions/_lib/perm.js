@@ -63,6 +63,18 @@ const RULES = [
   ['PUT', /^\/api\/checklists\/templates\/[^/]+$/, MGR],
   ['DELETE', /^\/api\/checklists\/templates\/[^/]+$/, MGR],
 
+  // ცვლები: ყველა ხედავს მთელ განრიგს; შექმნა/შეცვლა/წაშლა და მზა ცვლები — მხოლოდ მფლობელი/მენეჯერი
+  ['GET', /^\/api\/shifts$/, ALL],
+  ['POST', /^\/api\/shifts$/, MGR],
+  ['POST', /^\/api\/shifts\/repeat$/, MGR],
+  ['POST', /^\/api\/shifts\/copy-week$/, MGR],
+  ['GET', /^\/api\/shifts\/presets$/, ALL],
+  ['POST', /^\/api\/shifts\/presets$/, MGR],
+  ['PUT', /^\/api\/shifts\/presets\/[^/]+$/, MGR],
+  ['DELETE', /^\/api\/shifts\/presets\/[^/]+$/, MGR],
+  ['PUT', /^\/api\/shifts\/[^/]+$/, MGR],
+  ['DELETE', /^\/api\/shifts\/[^/]+$/, MGR],
+
   ['GET', /^\/api\/writeoffs(\/[^/]+)?$/, WORK],
   ['POST', /^\/api\/writeoffs$/, WORK],
   ['PUT', /^\/api\/writeoffs\/[^/]+$/, WORK],

@@ -48,6 +48,11 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_checklist_log_run ON checklist_log(run_id, id)`,
   `CREATE TABLE IF NOT EXISTS checklist_media (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL REFERENCES checklist_run_items(id) ON DELETE CASCADE, media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE)`,
   `CREATE INDEX IF NOT EXISTS idx_checklist_media_item ON checklist_media(item_id)`,
+  // v10: ცვლების განრიგი. ცვლა ერთ მაღაზიაში, ერთ დღეს (დასრულება დაწყებაზე გვიან უნდა იყოს). მზა ცვლები — რედაქტირებადი შაბლონები (დილა/საღამო/სრული დღე).
+  `CREATE TABLE IF NOT EXISTS shift_presets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE TABLE IF NOT EXISTS shifts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), shop TEXT NOT NULL CHECK (shop IN ('mono','friends')), date TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE INDEX IF NOT EXISTS idx_shifts_date ON shifts(date, shop)`,
+  `CREATE INDEX IF NOT EXISTS idx_shifts_user ON shifts(user_id, date)`,
   `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, login TEXT NOT NULL UNIQUE, pw_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner','manager','florist','courier')), shop TEXT NOT NULL DEFAULT 'both' CHECK (shop IN ('mono','friends','both')), active INTEGER NOT NULL DEFAULT 1, session_ver INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 
@@ -93,8 +98,21 @@ async function seedChecklists(db) {
   await db.batch(stmts);
 }
 
+
+const DEFAULT_SHIFT_PRESETS = [
+  { name: 'დილის ცვლა', start: '09:00', end: '15:00' },
+  { name: 'საღამოს ცვლა', start: '15:00', end: '21:00' },
+  { name: 'სრული დღე', start: '09:00', end: '21:00' },
+];
+async function seedShiftPresets(db) {
+  const NOT_SEEDED = `NOT EXISTS (SELECT 1 FROM meta WHERE key = 'shift_presets_seeded')`;
+  const stmts = DEFAULT_SHIFT_PRESETS.map((p, k) => db.prepare(`INSERT INTO shift_presets (name, start_time, end_time, sort) SELECT ?, ?, ?, ? WHERE ${NOT_SEEDED}`).bind(p.name, p.start, p.end, k + 1));
+  stmts.push(db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('shift_presets_seeded', datetime('now'))`));
+  await db.batch(stmts);
+}
+
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '9';
+export const SCHEMA_VERSION = '10';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {
@@ -116,6 +134,7 @@ export function ensureSchema(env) {
         await db.batch(DEFAULT_FLOWERS.map(n => db.prepare('INSERT OR IGNORE INTO flowers (name) VALUES (?)').bind(n)));
       }
       await seedChecklists(db);
+      await seedShiftPresets(db);
       await db.prepare(`INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(SCHEMA_VERSION).run();
     })().catch(e => { ready = null; throw e; });
   }

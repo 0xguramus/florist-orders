@@ -1,7 +1,7 @@
 // FLOWTRACKER service worker. Never touches /api/* or HTML (auth + fresh data always from network).
 // საცავის ფაილები (/api/media/*) და Range მოთხოვნები არასოდეს იქეშება: ისინი /api/-ში ხვდება და აქ სრულად გამოტოვებულია.
 // Only versioned static assets (?v=N) and fonts are cached.
-const CACHE = 'ft-static-v16';
+const CACHE = 'ft-static-v17';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())
