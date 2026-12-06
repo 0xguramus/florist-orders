@@ -144,7 +144,7 @@ function maybeSync(maxAge = 30000) {
 }
 function renderCurrent() {
   const v = document.body.dataset.view;
-  if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts();
+  if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'dash') loadDash();
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
@@ -201,9 +201,9 @@ const woRange = makeRange($('#range-writeoffs'), { initial: 'all', withAll: true
 const summaryRange = makeRange($('#range-summary'), { initial: 'today', onChange: () => renderSummary() });
 
 /* ---------- ნავიგაცია ---------- */
-const MORE_VIEWS = ['writeoff', 'summary', 'media', 'shifts'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
+const MORE_VIEWS = ['dash', 'writeoff', 'summary', 'media', 'shifts'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
 function show(view) {
-  if ((view === 'staff' && !can.users) || (view === 'media' && !can.media) || (view === 'writeoff' && !can.writeoffs) || (view === 'summary' && !can.writeoffs)) view = 'orders';
+  if ((view === 'staff' && !can.users) || (view === 'media' && !can.media) || (view === 'writeoff' && !can.writeoffs) || (view === 'summary' && !can.writeoffs) || (view === 'dash' && !isMgrRole())) view = 'orders';
   const tabOf = MORE_VIEWS.includes(view) ? 'more' : view;
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === tabOf));
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
@@ -215,7 +215,7 @@ function show(view) {
 }
 $$('.tab').forEach(t => t.addEventListener('click', () => t.dataset.view === 'more' ? openMore() : show(t.dataset.view)));
 function openMore() {
-  $$('#dlg-more [data-go]').forEach(b => { const v = b.dataset.go; b.hidden = (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs); });
+  $$('#dlg-more [data-go]').forEach(b => { const v = b.dataset.go; b.hidden = (v === 'dash' && !isMgrRole()) || (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs); });
   $$('#dlg-more [data-act]').forEach(b => { b.hidden = !isMgrRole(); });
   $('#dlg-more').showModal();
 }
@@ -1602,13 +1602,14 @@ function applyRole() {
   $('#acct-av').textContent = initial(ME.name); $('#acct-name').textContent = ME.name; $('#acct-meta').textContent = ME.name === rk ? (SHOP_KA[ME.shop] || '') : meta;
   $('#btn-account').title = `${ME.name} · ${meta}`;
   $('#btn-staff').hidden = !can.users; $('#btn-acct-staff').hidden = !can.users;
+  if ($('#btn-dash')) $('#btn-dash').hidden = !isMgrRole();
   // ჩანართები: კურიერს მხოლოდ შეკვეთები (ნახვა)
   $$('.tab').forEach(t => { t.hidden = false; }); // „მეტი“ ყველას ჭირდება (განრიგი)
   updateTaskBadge();
   $('.tabbar').hidden = $$('.tab:not([hidden])').length < 2;
   $('#order-form').hidden = !can.write;
   const cur = document.body.dataset.view;
-  if ((cur === 'staff' && !can.users) || (cur === 'media' && !can.media) || ((cur === 'writeoff' || cur === 'summary') && !can.writeoffs)) show('orders');
+  if ((cur === 'staff' && !can.users) || (cur === 'media' && !can.media) || ((cur === 'writeoff' || cur === 'summary') && !can.writeoffs) || (cur === 'dash' && !isMgrRole())) show('orders');
 }
 const dlgClose = d => d.close();
 document.addEventListener('click', e => { const b = e.target.closest('[data-close]'); if (b) dlgClose(b.closest('dialog')); });
@@ -1616,9 +1617,10 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-clos
 $$('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
 $('#btn-account').onclick = () => $('#dlg-account').showModal();
 $('#btn-acct-logout').onclick = () => { $('#dlg-account').close(); doLogout(); };
+$('#btn-dash').onclick = () => show('dash');
 $('#btn-staff').onclick = () => show('staff');
 $('#btn-acct-staff').onclick = () => { $('#dlg-account').close(); show('staff'); };
-$('#staff-back').onclick = () => show('orders');
+$('#staff-back').onclick = () => show(isMgrRole() ? 'dash' : 'orders');
 
 // ადვილად წასაკითხი შემთხვევითი პაროლი (გამოსარიცხია ერთმანეთს მსგავსი სიმბოლოები)
 function genPassword(n = 10) {
@@ -2071,7 +2073,7 @@ function ensureShiftsUI() {
   $('#sh-repeat').onclick = openRepeatForm;
   $('#sh-copy').onclick = copyPrevWeek;
   $('#sh-presets').onclick = openPresets;
-  $('#shifts-back').onclick = () => show('orders');
+  $('#shifts-back').onclick = () => show(isMgrRole() ? 'dash' : 'orders');
   $('#sh-grid').addEventListener('click', e => {
     const chip = e.target.closest('[data-sid]'); if (chip) { openShiftForm(SH.shifts.find(s => sameId(s.id, chip.dataset.sid))); return; }
     const add = e.target.closest('[data-shadd]'); if (add && isMgrRole()) openShiftForm(null, { date: add.dataset.date, shop: add.dataset.shop });
@@ -2332,10 +2334,182 @@ $('#shp-form').addEventListener('submit', async e => {
   finally { setBusy(btn, false, 'შენახვა'); }
 });
 
+
+/* ---------- დღის მიმოხილვა (მფლობელი/მენეჯერი) ---------- */
+const DASH_SHOP = [['all', 'ყველა'], ['mono', 'Mono'], ['friends', 'Friends']];
+const WEEKDAY_KA = ['კვირა', 'ორშაბათი', 'სამშაბათი', 'ოთხშაბათი', 'ხუთშაბათი', 'პარასკევი', 'შაბათი'];
+const DASH = { date: '', shop: 'all', data: null, loading: false, ready: false };
+const weekdayOfDate = d => new Date(d + 'T00:00:00Z').getUTCDay();
+const weekdayAt = d => { const w = WEEKDAY_KA[weekdayOfDate(d)]; return w.endsWith('ი') ? w.slice(0, -1) + 'ს' : w + 'ს'; };
+const dayShiftLocal = (d, n) => { const x = new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5); return x.toISOString().slice(0, 10); };
+function ensureDashUI() {
+  if (DASH.ready) return;
+  DASH.ready = true;
+  DASH.date = tbToday();
+  DASH.shop = 'all';
+  $('#dash-date').value = DASH.date;
+  const el = $('#dash-shop');
+  el.innerHTML = chipsHtml(DASH_SHOP, DASH.shop);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    DASH.shop = b.dataset.k; el.innerHTML = chipsHtml(DASH_SHOP, DASH.shop); loadDash(true);
+  });
+  $('#dash-date').addEventListener('change', () => {
+    const v = $('#dash-date').value; if (!v) return;
+    DASH.date = v; loadDash(true);
+  });
+  $('#dash-prev').onclick = () => { DASH.date = dayShiftLocal(DASH.date || tbToday(), -1); $('#dash-date').value = DASH.date; loadDash(true); };
+  $('#dash-next').onclick = () => { DASH.date = dayShiftLocal(DASH.date || tbToday(), 1); $('#dash-date').value = DASH.date; loadDash(true); };
+  $('#dash-today').onclick = () => { DASH.date = tbToday(); $('#dash-date').value = DASH.date; loadDash(true); };
+  $('#dash').addEventListener('click', e => {
+    const o = e.target.closest('[data-doid]'); if (o) { openDashOrder(Number(o.dataset.doid)); return; }
+    const t = e.target.closest('[data-dtid]'); if (t) { openDashTask(Number(t.dataset.dtid)); return; }
+    const c = e.target.closest('[data-dcid]'); if (c) { openDashChecklist(Number(c.dataset.dcid)); }
+  });
+}
+async function openDashOrder(id) {
+  if (!db.orders.some(x => sameId(x.id, id))) {
+    try { const d = await api('orders/' + id); if (d.order) db.orders.push(d.order); } catch (e) { toast(e.message); return; }
+  }
+  openOrder(id);
+}
+async function openDashTask(id) {
+  if (!taskById(id)) {
+    try { const d = await apiRaw('tasks/' + id, 'GET'); if (d.task) replaceTask(d.task); } catch (e) { toast(e.message); return; }
+  }
+  openTask(id);
+}
+async function openDashChecklist(id) {
+  if (!clRunById(id)) {
+    try { const d = await apiRaw('checklists/runs/' + id, 'GET'); if (d.run) CL.other.set(d.run.id, d.run); } catch (e) { toast(e.message); return; }
+  }
+  openChecklist(id);
+}
+async function loadDash(force) {
+  if (!isMgrRole()) return;
+  ensureDashUI();
+  if (!DASH.date) DASH.date = tbToday();
+  $('#dash-date').value = DASH.date;
+  $('#dash-today').hidden = DASH.date === tbToday();
+  const q = `dashboard?date=${DASH.date}&shop=${DASH.shop}`;
+  if (DASH.loading === q && !force) return;
+  DASH.loading = q;
+  try {
+    const d = await api(q);
+    if (DASH.loading !== q) return;
+    DASH.data = d;
+    renderDash();
+  } catch (e) {
+    if (DASH.loading !== q) return;
+    toast(e.message);
+    if (!DASH.data) $('#dash').innerHTML = empty('📊', 'მიმოხილვა ვერ ჩაიტვირთა.');
+  } finally {
+    if (DASH.loading === q) DASH.loading = false;
+  }
+}
+function dashDelta(now, was, unit) {
+  const d = now - was;
+  if (d === 0) return 'იგივე';
+  const sign = d > 0 ? '+' : '−';
+  const abs = Math.abs(d);
+  const val = unit === '₾' ? money(abs).replace(' ₾', '') : String(abs);
+  return `${sign}${val} ${unit}`.trim();
+}
+function dashTrendSvg(trend) {
+  const w = 280, h = 86, pad = 18, gap = 6;
+  const max = Math.max(1, ...trend.map(t => t.revenue));
+  const bw = (w - pad * 2 - gap * (trend.length - 1)) / trend.length;
+  const bars = trend.map((t, i) => {
+    const bh = Math.max(2, (t.revenue / max) * 48);
+    const x = pad + i * (bw + gap), y = 58 - bh;
+    const wd = WEEKDAY_KA[weekdayOfDate(t.date)].slice(0, 3);
+    return `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="3" fill="var(--ac)" opacity="${t.date === DASH.date ? 1 : .55}"/>
+      <text x="${x + bw / 2}" y="74" text-anchor="middle">${esc(wd)}</text>`;
+  }).join('');
+  const title = trend.map(t => `${t.date}: ${t.count} შეკვეთა, ${money(t.revenue) || '0.00 ₾'}`).join('; ');
+  return `<svg class="dash-trend" viewBox="0 0 ${w} ${h}" role="img" aria-label="ბოლო 7 დღის შემოსავალი: ${esc(title)}">${bars}</svg>`;
+}
+function renderDash() {
+  const d = DASH.data, box = $('#dash'), note = $('#dash-note');
+  if (!d) return;
+  const bits = [];
+  if (d.unassignedOrders && DASH.shop !== 'all') bits.push(`${d.unassignedOrders} ძველი შეკვეთა მაღაზიის გარეშე მხოლოდ „ყველაში“ ჩანს.`);
+  else if (d.unassignedOrders && DASH.shop === 'all') bits.push(`${d.unassignedOrders} შეკვეთას ამ დღეს მაღაზია არ აქვს და მხოლოდ „ყველაში“ ითვლება.`);
+  if (DASH.shop !== 'all') bits.push('ჩამოწერებს მაღაზია არ აქვს, ამიტომ მხოლოდ „ყველაში“ ჩანს.');
+  note.hidden = !bits.length;
+  note.textContent = bits.join(' ');
+
+  const o = d.orders, ago = d.weekAgo;
+  const wd = weekdayAt(ago.date);
+  const cmp = (o.count === ago.count && o.revenue === ago.revenue)
+    ? `იგივე, რაც ერთი კვირის წინ, ${wd} (${fmtDate(ago.date)}): ${ago.count} შეკვეთა, ${money(ago.revenue) || '0.00 ₾'}.`
+    : `ერთი კვირის წინ, ${wd} (${fmtDate(ago.date)}): ${ago.count} შეკვეთა, ${money(ago.revenue) || '0.00 ₾'}. სხვაობა: ${dashDelta(o.count, ago.count, 'შეკვეთა')}, ${dashDelta(o.revenue, ago.revenue, '₾')}.`;
+  const pills = Object.entries(o.byStatus).filter(([, v]) => v.count).map(([st, v]) =>
+    `<span class="dash-pill st-${esc(st)}"><i>${v.count}</i> ${esc(STATUS_KA[st] || st)}${v.revenue ? ' · ' + money(v.revenue) : ''}</span>`).join('');
+  const overdue = o.overdue.length ? `<ul class="dash-list">${o.overdue.map(x =>
+    `<li><button type="button" data-doid="${x.id}"><span class="grow"><b>${x.number == null ? 'უნომრო შეკვეთა' : 'შეკვეთა №' + esc(x.number)}</b><small>${esc(fmtWhen(x.dueAt) || 'ვადა გადაცილებულია')}${x.shop ? ' · ' + esc(SHOP_SHORT[x.shop] || x.shop) : ''}</small></span>${statusPill(x.status)}</button></li>`).join('')}</ul>`
+    : '<p class="dash-cmp">ვადაგადაცილებული შეკვეთა არ არის.</p>';
+
+  const wo = d.writeoffs;
+  const woBlock = !wo.shown ? '' : `<section class="card dash-card"><h3>ჩამოწერები</h3>
+    ${wo.count ? `<div class="dash-kpis"><div class="dash-kpi"><b>${wo.count}</b><span>ჩამოწერა</span></div><div class="dash-kpi"><b>${wo.stems}</b><span>ღერო</span></div></div>
+      <div class="dash-flowers">${wo.flowers.map(f => `<div class="dash-fl"><span>${esc(f.name)}</span><span class="dash-fl-bar"><i style="width:${Math.max(8, 100 * f.qty / wo.stems)}%"></i></span><b>${f.qty}</b></div>`).join('')}</div>`
+      : '<p class="dash-cmp">ამ დღეს ჩამოწერა არ არის.</p>'}</section>`;
+
+  const flMax = Math.max(1, ...d.flowers.map(f => f.qty));
+  const flBlock = `<section class="card dash-card"><h3>ყველაზე გაყიდული ყვავილები</h3>
+    ${d.flowers.length ? `<div class="dash-flowers">${d.flowers.map(f => `<div class="dash-fl"><span>${esc(f.name)}</span><span class="dash-fl-bar"><i style="width:${Math.max(8, 100 * f.qty / flMax)}%"></i></span><b>${f.qty}</b></div>`).join('')}</div>`
+      : '<p class="dash-cmp">ამ დღეს გაყიდული ყვავილი არ არის.</p>'}</section>`;
+
+  const t = d.tasks;
+  const taskPeople = t.byPerson.length ? t.byPerson.map(p =>
+    `<div class="dash-person"><div class="who">${avatar(p.name, p.id)}${esc(p.name)}</div>
+      <div class="dash-meta">ღია ${p.open} · ვადაგადაცილებული ${p.overdue} · შესრულებული ${p.done}</div>
+      ${p.late.length ? `<ul class="dash-list">${p.late.map(x => `<li><button type="button" data-dtid="${x.id}"><span class="grow"><b>${esc(x.title)}</b><small>${esc(fmtWhen(x.dueAt) || 'ვადა გადაცილებულია')}</small></span></button></li>`).join('')}</ul>` : ''}</div>`).join('')
+    : '<p class="dash-cmp">ამ დღეს ღია ან შესრულებული დავალება არ არის.</p>';
+
+  const cls = d.checklists.length ? `<ul class="dash-list">${d.checklists.map(r => {
+    const pct = r.total ? Math.round(100 * r.done / r.total) : 0;
+    return `<li><button type="button" class="dash-row" data-dcid="${r.id}"><span class="grow"><b>${esc(r.name)}</b><small>${esc(SHOP_SHORT[r.shop] || r.shop)} · ${r.done}/${r.total}${r.overdue ? ' · ვადა გადაცილებულია' : ''}</small><span class="dash-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${r.total}" aria-valuenow="${r.done}"><i style="width:${pct}%"></i></span></span></button></li>`;
+  }).join('')}</ul>` : '<p class="dash-cmp">ამ დღეს ჩეკლისტი არ არის.</p>';
+
+  const sh = d.shifts.length ? `<ul class="dash-list">${d.shifts.map(s =>
+    `<li class="dash-row"><span class="who">${avatar(s.name, s.userId)}<span class="grow"><b>${esc(s.name)}</b><small>${esc(s.start)}–${esc(s.end)} · ${esc(SHOP_SHORT[s.shop] || s.shop)}</small></span></span></li>`).join('')}</ul>`
+    : '<p class="dash-cmp">ამ დღეს ცვლა არ არის.</p>';
+
+  const ROLE_SHORT = { owner: 'მფლობელი', manager: 'მენეჯერი', florist: 'ფლორისტი', courier: 'კურიერი' };
+  const staff = d.staff.length ? `<div class="dash-staff">${d.staff.map(u =>
+    `<div class="dash-st"><div class="who">${avatar(u.name, u.id)}<span class="grow"><b>${esc(u.name)}</b>${u.name === (ROLE_SHORT[u.role] || u.role) ? "" : `<small>${esc(ROLE_SHORT[u.role] || u.role)}</small>`}</span></div><div class="dash-st-m"><span><b>${u.ordersCreated}</b> შეკვ.</span><span><b>${u.ordersDelivered}</b> ჩაბარ.</span><span><b>${u.tasksDone}</b> დავალ.</span><span><b>${u.checklistChecks}</b> ჩეკლ.</span></div></div>`).join('')}</div>`
+    : '<p class="dash-cmp">თანამშრომელი არ არის.</p>';
+
+  box.innerHTML = `
+    <section class="card dash-card"><h3>შეკვეთები</h3>
+      <div class="dash-kpis"><div class="dash-kpi"><b>${o.count}</b><span>შეკვეთა</span></div><div class="dash-kpi"><b>${money(o.revenue) || '0.00 ₾'}</b><span>შემოსავალი</span></div></div>
+      ${o.cancelled ? `<p class="dash-cmp">გაუქმებული ${o.cancelled} შეკვეთა რაოდენობასა და შემოსავალში არ ითვლება.</p>` : ''}
+      <div class="dash-pills">${pills || '<span class="dash-cmp">ამ დღეს შეკვეთა არ არის.</span>'}</div>
+      <p class="dash-cmp">${cmp}</p>
+      <h3 style="margin-top:14px">ბოლო 7 დღე</h3>
+      ${dashTrendSvg(d.trend)}
+      <h3 style="margin-top:14px">ვადაგადაცილებული შეკვეთები</h3>
+      ${overdue}
+    </section>
+    ${woBlock}
+    ${flBlock}
+    <section class="card dash-card"><h3>დავალებები</h3>
+      <div class="dash-kpis"><div class="dash-kpi"><b>${t.open}</b><span>ღია</span></div><div class="dash-kpi"><b>${t.overdue}</b><span>ვადაგადაცილებული</span></div></div>
+      <p class="dash-cmp">დღეს შესრულებული: ${t.done}</p>
+      ${taskPeople}
+    </section>
+    <section class="card dash-card${d.checklists.some(r => r.overdue) ? ' late' : ''}"><h3>ჩეკლისტები</h3>${cls}</section>
+    <section class="card dash-card"><h3>დღის ცვლები</h3>${sh}</section>
+    <section class="card dash-card"><h3>თანამშრომლები</h3>${staff}</section>`;
+}
+
 let booted = false;
 function startUI() {
   applyRole(); resetForm(); resetWoForm(); renderOrders();
-  if (isRole('courier')) show('board'); // კურიერისთვის მთავარი ეკრანი — დაფაა
+  if (isMgrRole()) show('dash');          // მფლობელის/მენეჯერის მთავარი ეკრანი — დღის მიმოხილვა
+  else if (isRole('courier')) show('board'); // კურიერისთვის მთავარი ეკრანი — დაფაა
   booted = true;
   // ჩატვირთვის ეკრანი DOM-იდან ამოვიღოთ, რომ „იტვირთება…“ აღარსად გამოჩნდეს
   $('#boot')?.remove();

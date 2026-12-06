@@ -63,6 +63,9 @@ const RULES = [
   ['PUT', /^\/api\/checklists\/templates\/[^/]+$/, MGR],
   ['DELETE', /^\/api\/checklists\/templates\/[^/]+$/, MGR],
 
+  // დღის მიმოხილვა — მხოლოდ მფლობელი/მენეჯერი
+  ['GET', /^\/api\/dashboard$/, MGR],
+
   // ცვლები: ყველა ხედავს მთელ განრიგს; შექმნა/შეცვლა/წაშლა და მზა ცვლები — მხოლოდ მფლობელი/მენეჯერი
   ['GET', /^\/api\/shifts$/, ALL],
   ['POST', /^\/api\/shifts$/, MGR],

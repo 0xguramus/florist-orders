@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=19">
-<script src="/app.js?v=19" defer></script>
-<script src="/install.js?v=19" defer></script>
+<link rel="stylesheet" href="/style.css?v=20">
+<script src="/app.js?v=20" defer></script>
+<script src="/install.js?v=20" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -67,6 +67,7 @@
       <p class="sub" id="today-line">ყვავილების მაღაზია</p>
       <p class="sub who-line" id="who-line"><b id="who-name"></b><span id="who-role"></span></p>
     </div>
+    <button class="icon-btn logout" id="btn-dash" aria-label="დღის მიმოხილვა" title="დღის მიმოხილვა" hidden><svg class="ic"><use href="#i-chart"/></svg></button>
     <button class="icon-btn logout" id="btn-staff" aria-label="თანამშრომლები" title="თანამშრომლები" hidden><svg class="ic"><use href="#i-users"/></svg></button>
     <button class="who-btn" id="btn-account" aria-label="ანგარიში" title="ანგარიში"><span class="avatar" id="who-av" aria-hidden="true"></span></button>
     <button class="icon-btn logout" id="btn-logout" aria-label="გასვლა" title="გასვლა"><svg class="ic"><use href="#i-logout"/></svg></button>
@@ -75,6 +76,21 @@
 
 <main>
   <!-- შეკვეთები: ფორმა + ისტორია -->
+  <section id="view-dash" class="view">
+    <h2>დღის მიმოხილვა</h2>
+    <div class="sh-nav">
+      <button type="button" class="icon-btn lg" id="dash-prev" aria-label="წინა დღე"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <div class="sh-nav-mid">
+        <label class="dash-date-lab"><span class="sr-only">თარიღი</span><input type="date" id="dash-date"></label>
+        <button type="button" class="link" id="dash-today" hidden>დღეს</button>
+      </div>
+      <button type="button" class="icon-btn lg" id="dash-next" aria-label="შემდეგი დღე"><svg class="ic" style="transform:scaleX(-1)"><use href="#i-chev-l"/></svg></button>
+    </div>
+    <div class="chips bf" id="dash-shop" role="tablist" aria-label="მაღაზია"></div>
+    <p class="dash-note" id="dash-note" hidden></p>
+    <div id="dash"></div>
+  </section>
+
   <section id="view-orders" class="view active">
     <form id="order-form" autocomplete="off" novalidate>
       <h2 id="form-title">ახალი შეკვეთა</h2>
@@ -304,6 +320,7 @@
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="more-list">
+      <button type="button" data-go="dash"><svg class="ic"><use href="#i-chart"/></svg><span>დღის მიმოხილვა</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="shifts"><svg class="ic"><use href="#i-cal"/></svg><span>ცვლების განრიგი</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="writeoff"><svg class="ic"><use href="#i-waste"/></svg><span>ჩამოწერები</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="summary"><svg class="ic"><use href="#i-chart"/></svg><span>შეჯამება</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
