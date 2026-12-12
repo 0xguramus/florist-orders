@@ -9,6 +9,7 @@
 //   florist create/edit orders, write-offs, media; add flowers; delete only records they created themselves
 //   tasks   everyone sees all tasks and comments; owner/manager create/assign/edit/delete anything; florist/courier create for themselves, change status of their own or unassigned-in-their-shop tasks, delete only their own
 //   checklists  everybody sees (and ticks) the checklists whose roles + shop fit them; owner/manager see all, and only they manage templates and history
+//   chat    everyone; channel/thread visibility is checked in _lib/chat.js
 //   courier sees only orders that are ready/shipped and may move them to shipped/delivered (PATCH, checked in _lib/orders.js); no write-offs, media, summary
 export const ROLES = ['owner', 'manager', 'florist', 'courier'];
 export const SHOPS = ['mono', 'friends', 'both'];
@@ -62,6 +63,16 @@ const RULES = [
   ['POST', /^\/api\/checklists\/templates$/, MGR],
   ['PUT', /^\/api\/checklists\/templates\/[^/]+$/, MGR],
   ['DELETE', /^\/api\/checklists\/templates\/[^/]+$/, MGR],
+
+  // გუნდის ჩატი: ყველა თანამშრომელი; ვის რომელი არხი/შეკვეთის საუბარი ჩანს, ამოწმებს _lib/chat.js (კურიერი — მხოლოდ მზა/გზაში მყოფი შეკვეთები)
+  ['GET', /^\/api\/chat$/, ALL],
+  ['POST', /^\/api\/chat\/read$/, ALL],
+  ['GET', /^\/api\/chat\/messages$/, ALL],
+  ['POST', /^\/api\/chat\/messages$/, ALL],
+  ['PATCH', /^\/api\/chat\/messages\/[^/]+$/, ALL],
+  ['DELETE', /^\/api\/chat\/messages\/[^/]+$/, ALL],
+  ['POST', /^\/api\/chat\/messages\/[^/]+\/photos$/, ALL],
+  ['GET', /^\/api\/chat\/messages\/[^/]+\/photos\/[^/]+$/, ALL],
 
   // დღის მიმოხილვა — მხოლოდ მფლობელი/მენეჯერი
   ['GET', /^\/api\/dashboard$/, MGR],
