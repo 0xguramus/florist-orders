@@ -50,7 +50,6 @@ export const onRequestPut = handler(async ({ params, request, env, data }) => {
       ...o.items.map(it => db.prepare('INSERT INTO order_items (order_id, flower_id, flower_name, qty) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM orders WHERE id = ?)').bind(id, it.flowerId, it.name, it.qty, id)),
       ...historyStmts(db, id, user.id, changes),
     ]);
-    await orderEvents(db, user, prevOf(cur), evNext(id, cur, next, d));
   } catch (e) {
     if (isUniqueNumberError(e)) throw duplicateNumber(o.number);
     throw e;
