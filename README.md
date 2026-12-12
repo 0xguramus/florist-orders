@@ -4,7 +4,7 @@ Order log for the flower shop with staff accounts and roles. Cloudflare Pages + 
 
 - `public/` — static site (output directory)
 - `functions/_middleware.js` — protects everything except `/login`, `/fonts/*`, `/api/login`, `/api/logout`; checks the session against the DB (user exists, active, session version) and enforces role permissions (`functions/_lib/perm.js`) on every `/api` call
-- `functions/api/` — `orders` (GET, POST, PUT/DELETE `/:id`), `flowers` (GET, POST, PUT/DELETE `/:id`), `writeoffs` (ჩამოწერა: GET, POST, GET/PUT/DELETE `/:id`), `bootstrap` (GET: flowers + orders + write-offs in one D1 batch), `login`, `logout`, `me` (GET current user, POST `me/password`), `users` (owner only: GET, POST, PUT/DELETE `/:id`), `media` (საცავი: list, upload, `multipart/*` for large files, `/:id/file` with Range, `/:id/thumb`, PATCH note, DELETE)
+- `functions/api/` — `orders` (GET, POST, PUT/DELETE `/:id`), `flowers` (GET, POST, PUT/DELETE `/:id`), `writeoffs` (ჩამოწერა: GET, POST, GET/PUT/DELETE `/:id`), `bootstrap` (GET: flowers + orders + write-offs in one D1 batch), `login`, `logout`, `me` (GET current user, POST `me/password`), `users` (owner only: GET, POST, PUT/DELETE `/:id`), `backups` (owner only: GET, POST, `/file`), `media` (საცავი: list, upload, `multipart/*` for large files, `/:id/file` with Range, `/:id/thumb`, PATCH note, DELETE)
 - `schema.sql` — reference schema; tables are created automatically on the first request
 
 ## Cloudflare Pages settings
@@ -12,6 +12,13 @@ Order log for the flower shop with staff accounts and roles. Cloudflare Pages + 
 - Bindings: D1 database → variable name `DB`; R2 bucket `florist-orders-media` → variable name `MEDIA` (production and preview)
 - Variables (secret): `SESSION_SECRET` (32+ random bytes) and `APP_PASSWORD` (only the *initial* owner password: read once by the v6 migration, never used for login afterwards; the owner can change their password in the app)
 - Compatibility date: 2025-10-01 or later
+
+## Tests
+No packages needed (Node 22.5+, uses the built-in `node:sqlite`):
+```
+node --test 'tests/**/*.test.js'
+```
+`tests/helpers/` runs the real `functions/` code (file routing + `_middleware.js`) against an in-memory D1 look-alike (`fake-d1.js`) and an in-memory R2 (`fake-r2.js`). Each `makeApp()` starts from a fresh copy of the migrated schema. Node prints an "SQLite is experimental" warning; that is expected.
 
 ## Local dev
 ```
@@ -42,6 +49,7 @@ npx wrangler pages dev public --d1 DB=florist-local --binding APP_PASSWORD=test 
 | Add a flower to the list | ✓ | ✓ | ✓ | ✗ |
 | Rename / remove flowers | ✓ | ✓ | ✗ | ✗ |
 | Manage users (add, edit, deactivate, reset password, delete unused) | ✓ | ✗ | ✗ | ✗ |
+| List, create and download database backups | ✓ | ✗ | ✗ | ✗ |
 | Change own password | ✓ | ✓ | ✓ | ✓ |
 
 Managers cannot manage users at all (simplest rule: only the owner creates accounts). Safeguards: nobody can deactivate, demote or delete themselves, the last active owner cannot be removed, a user who ever created or edited a record can only be deactivated (not deleted) so history keeps the name.
@@ -88,3 +96,16 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 - **Shop filter honesty**: legacy orders with `shop IS NULL` are counted only under „ყველა“, never silently under Mono or Friends. The payload includes `unassignedOrders` (how many such orders fall on the selected date) so the UI can say so. Write-offs have no shop column and are returned only when `shop=all`. Tasks with `shop IS NULL` mean both shops and are included in a specific shop filter. Shifts and checklist runs always have a shop.
 - **Dates**: the selected `date` is a Tbilisi calendar day. Overdue orders are those still open whose `due_at` is before now (when viewing today or a future day) or before the end of that Tbilisi day (when viewing the past) — not limited to orders whose `date` is that day. „Delivered today“ for staff rows comes from `order_history` (`kind=status`, `new_val=delivered`) in the Tbilisi day window, not from the order's current status. Checklist ticks counted on the staff row come from `checklist_log` (`action=check`) in the same window.
 - **UI and navigation**: the existing 4-tab bar (შეკვეთები, დაფა, დავალებები, მეტი) is unchanged. A fifth tab would be too tight on a 390 px iPhone and would shift the bar for florists and couriers who must not see the dashboard. Instead, „დღის მიმოხილვა“ is the landing view for owner/manager (couriers still land on the board); it is the first item in „მეტი“; and a header chart button is always one tap away. Date prev/next (default today) and shop chips (ყველა / Mono / Friends). Overdue orders, overdue task titles and checklists open the existing dialogs. The 7-day revenue trend is a small inline SVG (no chart library).
+
+## Photo protection and daily backups (part 3 of the redesign, no schema change — still v10)
+- **Linked photos stay behind their own rules.** Photos that belong to a task or a checklist item (`task_media`, `checklist_media`, listed in `LINK_TABLES` in `functions/_lib/media.js`) are invisible to the shared gallery address: `GET /api/media/:id/file|thumb`, `PATCH`, `PUT /thumb` and `DELETE /api/media/:id` answer 404 for them. They are reachable only through `/api/tasks/:id/photos/:mid` and `/api/checklists/items/:id/photos/:mid`, which check who may see or delete them. Before, a florist could delete a proof photo of a finished task through `DELETE /api/media/:id`, and anyone could open any task or checklist photo by id. A future owner table (e.g. chat) must be added to `LINK_TABLES`.
+- **Thumbnails**: `PUT /api/media/:id/thumb` is allowed only for the uploader or owner/manager.
+- **Daily backup, no setup**: the first signed-in request of each Tbilisi day claims the day in `meta.backup_day` (conditional upsert, so only one request wins) and dumps the whole D1 database in the background (`waitUntil`) as gzipped JSON into the existing R2 bucket under `backup/`: `backup/daily/YYYY-MM-DD.json.gz` (last 30 kept), `backup/monthly/YYYY-MM.json.gz` (the copy taken on the 1st, last 12 kept), `backup/manual/…` (owner's button, last 10 kept). The dump is one D1 `batch`, so it is a consistent snapshot. `login_failures` rows are not copied. The last result (ok / error, size, rows) is kept in `meta.backup_status`. A day with no visits has no changes, so it needs no copy. D1 Time Travel (30 days, point-in-time) still exists on top of this.
+- **Owner UI**: „თანამშრომლები“ page → „სარეზერვო ასლები“: last result, the newest copies with a download button, and „ასლის ახლავე შექმნა“. API: `GET /api/backups`, `POST /api/backups`, `GET /api/backups/file?key=backup/…` (owner only; the key must match `backup/(daily|monthly|manual)/…json.gz`). A backup contains password hashes, so treat downloaded files like the database itself.
+- **Restore** into a new, empty database (never over the live one), then point the Pages `DB` binding at it:
+  ```
+  node scripts/backup-to-sql.mjs flowtracker-daily-2026-12-12.json.gz > restore.sql
+  npx wrangler d1 create florist-orders-restore
+  npx wrangler d1 execute florist-orders-restore --remote --file restore.sql
+  ```
+  Photos and videos are not inside the backup; they stay in R2 under `m/` and `t/` and match by the restored `media` rows.
