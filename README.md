@@ -127,3 +127,9 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 - **Live updates** without extra services: an open conversation asks for new and changed messages every 3 s (`?after=<last id>&since=<server time>`), the list every 10 s while open and every 30 s in the background.
 - **Deleting an order** also deletes its thread and the thread's photos. A person who wrote or was mentioned in chat can only be deactivated, not deleted.
 - **Endpoints**: `GET /api/chat`, `GET|POST /api/chat/messages`, `PATCH|DELETE /api/chat/messages/:id`, `POST /api/chat/messages/:id/photos`, `GET /api/chat/messages/:id/photos/:mid`, `POST /api/chat/read`.
+
+## Full order card (part 4 of the redesign, schema v12)
+- **New order fields** (added with guarded `ALTER TABLE … ADD COLUMN`, nothing is rewritten): customer name and phone, recipient name and phone, delivery type (`delivery` | `pickup` | NULL = not said), address, end of the delivery window (`due_end`, ISO; must be after `due_at` and within 24 h; it is cleared when the delivery time moves and no new end is sent), paid flag (NULL = not marked, so old orders never show as unpaid), card text.
+- **Old clients are safe**: `PUT /api/orders/:id` changes only the new fields present in the body, so an older cached app can't wipe them. `PATCH` also takes `paid` (not for couriers); paid changes go to the order history.
+- **Couriers** get the recipient, phone, address, window and paid flag, but not the customer's name/phone or the card text (the server blanks them).
+- **UI**: a „მომხმარებელი და მიტანა“ card in the order form (მიტანა / თვითგატანა / არ ვიცი), the window end next to the delivery time, address and „გადასახდელია“ on board, list and „დღეს“ cards, a details block in the order dialog with tap-to-call phones, the address opening in Google Maps and a one-tap paid toggle, search by name, phone, address, note or card text, and the new columns in the CSV export.

@@ -69,7 +69,11 @@ const U = 'INTEGER REFERENCES users(id)';
 // v7: შეკვეთის სტატუსი (ძველი შეკვეთები DEFAULT-ით ავტომატურად „delivered“ ხდება — ისინი გაყიდულად იყო ჩაწერილი; ხაზები არ იცვლება),
 // შემსრულებელი, ვადა/მზადების დრო (ISO UTC) და მაღაზია (mono | friends | NULL).
 const COLUMNS = [['orders', 'created_by', U], ['orders', 'updated_by', U], ['write_offs', 'created_by', U], ['write_offs', 'updated_by', U], ['media', 'created_by', U], ['media', 'updated_by', U],
-  ['orders', 'status', `TEXT NOT NULL DEFAULT 'delivered'`], ['orders', 'assignee_id', U], ['orders', 'due_at', 'TEXT'], ['orders', 'shop', 'TEXT']];
+  ['orders', 'status', `TEXT NOT NULL DEFAULT 'delivered'`], ['orders', 'assignee_id', U], ['orders', 'due_at', 'TEXT'], ['orders', 'shop', 'TEXT'],
+  // v12: შეკვეთის სრული ბარათი — მომხმარებელი, მიმღები, მიტანა/თვითგატანა, მისამართი, მიტანის ფანჯრის დასასრული, გადახდა (NULL = უცნობი, ძველი შეკვეთები), ბარათის ტექსტი
+  ['orders', 'customer_name', `TEXT NOT NULL DEFAULT ''`], ['orders', 'customer_phone', `TEXT NOT NULL DEFAULT ''`], ['orders', 'recipient_name', `TEXT NOT NULL DEFAULT ''`],
+  ['orders', 'recipient_phone', `TEXT NOT NULL DEFAULT ''`], ['orders', 'delivery', 'TEXT'], ['orders', 'address', `TEXT NOT NULL DEFAULT ''`], ['orders', 'due_end', 'TEXT'],
+  ['orders', 'paid', 'INTEGER'], ['orders', 'card_text', `TEXT NOT NULL DEFAULT ''`]];
 async function addColumns(db) {
   for (const [table, col, def] of COLUMNS) {
     const has = await db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).bind(col).first();
@@ -120,7 +124,7 @@ async function seedShiftPresets(db) {
 }
 
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '11';
+export const SCHEMA_VERSION = '12';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {
@@ -211,11 +215,16 @@ export function parseId(v) {
 
 // ავტორი: cb/ub — მომხმარებლის id, cbn/ubn — სახელი (ძველ ჩანაწერებზე null)
 const ORDER_SELECT = `SELECT o.id, o.number, o.date, o.price, o.note, o.status, o.assignee_id, au.name AS assignee_name, o.due_at, o.shop,
+  o.customer_name, o.customer_phone, o.recipient_name, o.recipient_phone, o.delivery, o.address, o.due_end, o.paid, o.card_text,
   o.created_by, cu.name AS created_by_name, o.updated_by, uu.name AS updated_by_name
   FROM orders o LEFT JOIN users cu ON cu.id = o.created_by LEFT JOIN users uu ON uu.id = o.updated_by LEFT JOIN users au ON au.id = o.assignee_id`;
 // შეკვეთის პასუხი: სტატუსი, შემსრულებელი, ვადა, მაღაზია + ავტორი
-export const orderOut = ({ assignee_id, assignee_name, due_at, ...r }) =>
-  ({ ...attrib(r), assigneeId: assignee_id ?? null, assigneeName: assignee_name ?? null, dueAt: due_at ?? null });
+export const orderOut = ({ assignee_id, assignee_name, due_at, customer_name, customer_phone, recipient_name, recipient_phone, delivery, address, due_end, paid, card_text, ...r }) =>
+  ({ ...attrib(r), assigneeId: assignee_id ?? null, assigneeName: assignee_name ?? null, dueAt: due_at ?? null,
+    customerName: customer_name ?? '', customerPhone: customer_phone ?? '', recipientName: recipient_name ?? '', recipientPhone: recipient_phone ?? '',
+    delivery: delivery ?? null, address: address ?? '', dueEnd: due_end ?? null, paid: paid == null ? null : !!paid, cardText: card_text ?? '' });
+// კურიერს მომხმარებლის (შემკვეთის) კონტაქტი და ბარათის ტექსტი არ სჭირდება — სერვერი არ უგზავნის
+export const forRole = (o, role) => role === 'courier' ? { ...o, customerName: '', customerPhone: '', cardText: '' } : o;
 // კურიერი ხედავს მხოლოდ მზა და გაგზავნილ შეკვეთებს
 export const COURIER_VISIBLE = `o.status IN ('ready','shipped')`;
 // დავალებები (v8). status: todo | doing | done; priority: normal | important | urgent. დრო: due_at — ISO UTC; completed_at/created_at — D1 datetime (UTC) → ISO.
@@ -244,7 +253,7 @@ export const stamp = (user, created) => created
 export async function loadOrders(db, where = '', binds = [], role = 'owner') {
   if (role === 'courier') where = where ? `${where} AND ${COURIER_VISIBLE}` : `WHERE ${COURIER_VISIBLE}`;
   const { results } = await db.prepare(`${ORDER_SELECT} ${where} ORDER BY o.date DESC, o.number DESC, o.id DESC`).bind(...binds).all();
-  const orders = results.map(orderOut);
+  const orders = results.map(r => forRole(orderOut(r), role));
   if (!orders.length) return [];
   const ids = orders.map(o => o.id);
   const items = [];
@@ -360,7 +369,7 @@ export async function loadAll(db, role = 'owner') {
   };
   return {
     flowers: fl.results,
-    orders: attach(or.results.map(orderOut), oi.results, 'order_id'),
+    orders: attach(or.results.map(r => forRole(orderOut(r), role)), oi.results, 'order_id'),
     writeoffs: withWO ? attach(wo.results.map(attrib), wi.results, 'write_off_id') : [],
     tasks: tk.results.map(taskOut),
     team: team.results,
