@@ -912,3 +912,12 @@ body.in-thread main{padding-bottom:calc(var(--safe-b) + 8px)}
 .act-t{font-size:14px;line-height:1.35}
 .act-d{font-size:13px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .act-time{flex:none;font-size:12px;color:var(--mu);padding-top:2px}
+
+/* ავტომატიზაციები */
+.au-hint{margin:0 2px 14px}
+.au-card .au-s{margin:0;font-size:14px;line-height:1.5}
+.au-card.off{opacity:.6}
+.au-meta{margin-top:6px}
+.au-empty ul{margin:6px 0 0;padding-left:18px;font-size:14px;line-height:1.6}
+.au-empty p{margin:0}
+#au-new{margin-top:4px}

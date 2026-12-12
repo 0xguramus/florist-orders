@@ -1,5 +1,6 @@
 import { handler, json, readJson, loadOrders, validateOrder, isUniqueNumberError, duplicateNumber } from '../../_lib/db.js';
 import { orderEvents } from '../../_lib/notify.js';
+import { runAutomations } from '../../_lib/automations.js';
 import { parseExtras, checkOrderRights, resolveAssignee, diffOrder, historyStmts, parseDetails, checkWindow } from '../../_lib/orders.js';
 
 // GET /api/orders — all orders with their items (couriers: only ready/shipped)
@@ -31,7 +32,9 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
     throw e;
   }
   const id = ins.results[0].id;
-  await orderEvents(db, user, null, { id, number: o.number, status, assigneeId, shop, delivery: d.delivery ?? null, address: d.address ?? '', createdBy: user.id });
+  const ev = { id, number: o.number, status, assigneeId, shop, delivery: d.delivery ?? null, address: d.address ?? '', createdBy: user.id, dueAt };
+  await orderEvents(db, user, null, ev);
+  await runAutomations(db, user, null, ev);
   const [order] = await loadOrders(db, 'WHERE o.id = ?', [id], user.role);
   return json({ order }, 201);
 });

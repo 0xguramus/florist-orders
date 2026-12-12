@@ -12,6 +12,7 @@
 //   chat    everyone; channel/thread visibility is checked in _lib/chat.js
 //   notifications  everyone, own only (handlers filter by user_id)
 //   activity       owner/manager: the team's day log
+//   automations    owner/manager: when-then rules for orders
 //   courier sees only orders that are ready/shipped and may move them to shipped/delivered (PATCH, checked in _lib/orders.js); no write-offs, media, summary
 export const ROLES = ['owner', 'manager', 'florist', 'courier'];
 export const SHOPS = ['mono', 'friends', 'both'];
@@ -79,6 +80,12 @@ const RULES = [
   // შეტყობინებები (ზარი): ყველა მხოლოდ საკუთარს ხედავს და ნიშნავს (handler ფილტრავს user_id-ით)
   ['GET', /^\/api\/notifications$/, ALL],
   ['POST', /^\/api\/notifications\/read$/, ALL],
+
+  // ავტომატიზაციები („როცა … → მაშინ …“ წესები) — მხოლოდ მფლობელი/მენეჯერი
+  ['GET', /^\/api\/automations$/, MGR],
+  ['POST', /^\/api\/automations$/, MGR],
+  ['PUT', /^\/api\/automations\/[^/]+$/, MGR],
+  ['DELETE', /^\/api\/automations\/[^/]+$/, MGR],
 
   // აქტივობის ჟურნალი (ვინ რა გააკეთა დღის განმავლობაში) — მხოლოდ მფლობელი/მენეჯერი
   ['GET', /^\/api\/activity$/, MGR],

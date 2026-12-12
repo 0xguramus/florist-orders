@@ -55,6 +55,7 @@ npx wrangler pages dev public --d1 DB=florist-local --binding APP_PASSWORD=test 
 | Team chat: order threads | ✓ | ✓ | ✓ | only while the order is ready or shipped |
 | Notifications (bell): own only | ✓ | ✓ | ✓ | ✓ |
 | Activity log (who did what, by day) | ✓ | ✓ | ✗ | ✗ |
+| Automations (when-then rules for orders) | ✓ | ✓ | ✗ | ✗ |
 | Edit a chat message | own | own | own | own |
 | Delete a chat message | any | any | own | own |
 | Change own password | ✓ | ✓ | ✓ | ✓ |
@@ -161,3 +162,12 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 - **„მეტი“ → „აქტივობა“** (owner and manager): one Tbilisi day at a time, newest first, grouped by hour, with a person picker and a filter (all, orders, tasks, other).
 - `GET /api/activity?day=YYYY-MM-DD[&user=<id>]` builds the list from records that already exist: order history (created, status, assignee, delivery time, shop, paid), tasks created and done, task comments, write-offs, checklist ticks and shift changes. So past days show up straight away, and nothing extra is written on each action.
 - At most 500 entries per day are returned; picking one person narrows it. Traces of a deleted order or task go with it, because their history is deleted with them.
+
+## Automations (part 8 of the redesign, schema v14)
+- **„მეტი“ → „ავტომატიზაციები“** (owner and manager): simple „როცა … → მაშინ …“ rules for orders, at most 50.
+  - **When**: a new order is created, or an order's status becomes X. Optionally only for one shop and/or only for delivery or pickup orders.
+  - **Then**: assign a person (only when the order has nobody yet), notify a person, or create a task linked to the order (optional assignee; due now, in N minutes, or at the order's delivery time).
+- Each rule runs **at most once per order** (`automation_fired`), so moving a status back and forth doesn't repeat it. A rule's action never triggers another rule, so rules can't loop. Rules for a turned-off person are skipped. A failing rule is logged and never breaks saving the order.
+- Assignments made by a rule show as „ავტომატიზაცია“ in the order history and the activity log. Deleting a rule keeps the tasks and assignments it already made.
+- Not included yet: time-based rules (for example "not ready 30 minutes before delivery"). Cloudflare Pages has no scheduler, so they would need a separate scheduled Worker, which is a new service and waits for the owner's go-ahead.
+- API (owner/manager): `GET/POST /api/automations`, `PUT/DELETE /api/automations/:id` (`PUT {active}` alone just switches a rule on or off).
