@@ -1,19 +1,20 @@
-import { handler, json, parseId, HttpError } from '../../../_lib/db.js';
-import { bucket, getRow, MAX_THUMB, toItem } from '../../../_lib/media.js';
+import { handler, json, parseId, HttpError, forbidden } from '../../../_lib/db.js';
+import { bucket, getGalleryRow, MAX_THUMB, toItem } from '../../../_lib/media.js';
 
 // GET /api/media/:id/thumb — მინიატურა (JPEG)
 export const onRequestGet = handler(async ({ params, env }) => {
-  const row = await getRow(env.DB, parseId(params.id));
+  const row = await getGalleryRow(env.DB, parseId(params.id));
   if (!row.thumb_key) throw new HttpError(404, 'მინიატურა არ არის.');
   const obj = await bucket(env).get(row.thumb_key);
   if (!obj) throw new HttpError(404, 'მინიატურა არ არის.');
   return new Response(obj.body, { headers: { 'content-type': 'image/jpeg', 'content-length': String(obj.size), etag: obj.httpEtag, 'cache-control': 'private, max-age=604800' } });
 });
 
-// PUT /api/media/:id/thumb — კლიენტის მიერ შექმნილი JPEG მინიატურა
-export const onRequestPut = handler(async ({ params, request, env }) => {
+// PUT /api/media/:id/thumb — კლიენტის მიერ შექმნილი JPEG მინიატურა. მხოლოდ ამტვირთავს ან მენეჯერს/მფლობელს (სხვის ფაილს სურათს ვერ შეუცვლი).
+export const onRequestPut = handler(async ({ params, request, env, data }) => {
   const id = parseId(params.id), MEDIA = bucket(env);
-  const row = await getRow(env.DB, id);
+  const row = await getGalleryRow(env.DB, id);
+  if (!['owner', 'manager'].includes(data.user.role) && row.created_by !== data.user.id) throw forbidden('სხვის მიერ ატვირთული ფაილის მინიატურას ვერ შეცვლით.');
   const buf = await request.arrayBuffer();
   if (!buf.byteLength || buf.byteLength > MAX_THUMB) throw new HttpError(400, 'არასწორი მინიატურა.');
   const b = new Uint8Array(buf);

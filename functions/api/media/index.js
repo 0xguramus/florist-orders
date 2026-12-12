@@ -1,16 +1,16 @@
 import { handler, json, HttpError } from '../../_lib/db.js';
-import { bucket, classify, cleanFilename, newKey, insertMedia, meta, toItem, COLS, FROM, SINGLE_MAX } from '../../_lib/media.js';
+import { bucket, classify, cleanFilename, newKey, insertMedia, meta, toItem, COLS, FROM, SINGLE_MAX, galleryOnly } from '../../_lib/media.js';
 
 // GET /api/media?kind=photo|video&before=<id>&limit=60 — ახლიდან ძველისკენ, გვერდ-გვერდ
 export const onRequestGet = handler(async ({ request, env }) => {
   const q = new URL(request.url).searchParams, db = env.DB;
   const kind = q.get('kind'), before = Number(q.get('before')) || 0;
   const limit = Math.min(Math.max(parseInt(q.get('limit'), 10) || 60, 1), 100);
-  const where = ['m.id NOT IN (SELECT media_id FROM task_media)', 'm.id NOT IN (SELECT media_id FROM checklist_media)'], binds = [];   // დავალებებისა და ჩეკლისტების ფოტოები საცავში არ ჩანს
+  const where = [galleryOnly()], binds = [];   // დავალებებისა და ჩეკლისტების ფოტოები საცავში არ ჩანს
   if (kind === 'photo' || kind === 'video') { where.push('m.kind = ?'); binds.push(kind); }
   if (before > 0) { where.push('m.id < ?'); binds.push(before); }
   const stmts = [db.prepare(`SELECT ${COLS} FROM ${FROM} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY m.id DESC LIMIT ?`).bind(...binds, limit + 1)];
-  if (!before) stmts.push(db.prepare('SELECT kind, COUNT(*) n, COALESCE(SUM(size), 0) bytes FROM media WHERE id NOT IN (SELECT media_id FROM task_media) AND id NOT IN (SELECT media_id FROM checklist_media) GROUP BY kind'));
+  if (!before) stmts.push(db.prepare(`SELECT kind, COUNT(*) n, COALESCE(SUM(size), 0) bytes FROM media WHERE ${galleryOnly('id')} GROUP BY kind`));
   const [list, st] = await db.batch(stmts);
   const rows = list.results, more = rows.length > limit;
   const items = rows.slice(0, limit).map(toItem);

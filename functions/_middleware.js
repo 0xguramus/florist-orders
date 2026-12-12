@@ -2,6 +2,7 @@ import { COOKIE, getCookie, verifyToken, isConfigured } from './_lib/auth.js';
 import { ensureSchema, HttpError } from './_lib/db.js';
 import { authorize } from './_lib/perm.js';
 import { USER_COLS } from './_lib/users.js';
+import { maybeDailyBackup } from './_lib/backup.js';
 
 // Reachable without a session: the login page, its fonts, the login/logout endpoints, and the
 // static app code (contains no data; lets the login page prefetch it). All data stays behind /api auth.
@@ -83,6 +84,9 @@ export async function onRequest(ctx) {
     return withHeaders(new Response(null, { status: 302, headers: { Location: '/login', 'Cache-Control': 'no-store' } }));
   }
   ctx.data.user = user;
+
+  // ყოველდღიური სარეზერვო ასლი: თბილისის დღის პირველ შესვლაზე, ფონზე — პასუხს არ აყოვნებს (იხ. _lib/backup.js)
+  if (ctx.waitUntil) ctx.waitUntil(maybeDailyBackup(env).catch(e => console.error('backup', e)));
 
   // Server-side permissions for every API call (deny by default); handlers add the "own records only" check for florists.
   if (isApi) {
