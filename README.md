@@ -109,3 +109,7 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
   npx wrangler d1 execute florist-orders-restore --remote --file restore.sql
   ```
   Photos and videos are not inside the backup; they stay in R2 under `m/` and `t/` and match by the restored `media` rows.
+
+## New navigation and „დღეს“ screen (part 1 of the redesign, no schema change — still v10)
+- **Bottom bar**: დღეს · შეკვეთები · დავალებები · მეტი (part 2 adds ჩატი). „შეკვეთები“ holds both the board and the list with the new-order form, switched by a segmented control at the top („დაფა“ / „სია და ახალი“); the last choice is remembered in `localStorage` (`ft:ov`). Couriers always get the board.
+- **„დღეს“** is everyone's landing screen, built only from data already loaded by `/api/bootstrap` (no new endpoint): a greeting with the Tbilisi weekday and date, quick buttons for a new order (not for couriers) and a new task, who works today, a red line when something of mine is overdue, „ჩემი შეკვეთები“ (open orders assigned to me whose day is today or earlier, by delivery time, with the next-status button; for couriers: orders ready or on the way), up to five unassigned orders of my shop with „ავიღებ“, „ჩემი დავალებები“ (open, due today, overdue or without a date) and the day's checklists. Owner/manager also see a „მაღაზია დღეს“ card (today's orders, open, overdue, unassigned, overdue tasks) linking to „დღის მიმოხილვა“, which stays in „მეტი“ and in the header.
