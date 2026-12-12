@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=26">
-<script src="/app.js?v=26" defer></script>
-<script src="/install.js?v=26" defer></script>
+<link rel="stylesheet" href="/style.css?v=27">
+<script src="/app.js?v=27" defer></script>
+<script src="/install.js?v=27" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -368,6 +368,28 @@
     <div class="cal-day" id="cal-day"></div>
   </section>
 
+  <!-- აქტივობის ჟურნალი (მფლობელი/მენეჯერი) -->
+  <section id="view-activity" class="view">
+    <button type="button" class="link back" id="act-back"><svg class="ic"><use href="#i-chev-l"/></svg>უკან</button>
+    <h2>აქტივობა</h2>
+    <div class="sh-nav">
+      <button type="button" class="icon-btn lg" id="act-prev" aria-label="წინა დღე"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+      <div class="sh-nav-mid">
+        <b id="act-label">დღეს</b>
+        <button type="button" class="link" id="act-this" hidden>დღეს</button>
+      </div>
+      <button type="button" class="icon-btn lg" id="act-next" aria-label="შემდეგი დღე"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+    </div>
+    <select id="act-user" class="act-user" aria-label="თანამშრომელი"><option value="">ყველა თანამშრომელი</option></select>
+    <div class="seg seg-sm" id="act-filter" role="tablist">
+      <button type="button" data-af="all" class="active" aria-selected="true">ყველა</button>
+      <button type="button" data-af="order" aria-selected="false">შეკვეთები</button>
+      <button type="button" data-af="task" aria-selected="false">დავალებები</button>
+      <button type="button" data-af="other" aria-selected="false">სხვა</button>
+    </div>
+    <div class="act-list" id="act-list"></div>
+  </section>
+
   <section id="view-shifts" class="view">
     <button type="button" class="link back" id="shifts-back"><svg class="ic"><use href="#i-chev-l"/></svg>უკან</button>
     <h2>ცვლების განრიგი</h2>
@@ -424,6 +446,7 @@
       <button type="button" data-go="dash"><svg class="ic"><use href="#i-chart"/></svg><span>დღის მიმოხილვა</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="calendar"><svg class="ic"><use href="#i-cal"/></svg><span>კალენდარი</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="shifts"><svg class="ic"><use href="#i-cal"/></svg><span>ცვლების განრიგი</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
+      <button type="button" data-go="activity"><svg class="ic"><use href="#i-clock"/></svg><span>აქტივობა</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="writeoff"><svg class="ic"><use href="#i-waste"/></svg><span>ჩამოწერები</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="summary"><svg class="ic"><use href="#i-chart"/></svg><span>შეჯამება</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
       <button type="button" data-go="media"><svg class="ic"><use href="#i-media"/></svg><span>საცავი</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>

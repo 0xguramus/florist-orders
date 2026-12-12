@@ -54,6 +54,7 @@ npx wrangler pages dev public --d1 DB=florist-local --binding APP_PASSWORD=test 
 | Team chat: shop channels (Mono / Friends) | both | both | own shop (or both) | own shop (or both) |
 | Team chat: order threads | ✓ | ✓ | ✓ | only while the order is ready or shipped |
 | Notifications (bell): own only | ✓ | ✓ | ✓ | ✓ |
+| Activity log (who did what, by day) | ✓ | ✓ | ✗ | ✗ |
 | Edit a chat message | own | own | own | own |
 | Delete a chat message | any | any | own | own |
 | Change own password | ✓ | ✓ | ✓ | ✓ |
@@ -155,3 +156,8 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 - Tapping a day lists that day's orders (with the same quick buttons as on „დღეს“), tasks and shifts. „ჩემი“ narrows it to what is assigned to me or created by me, and my own shifts. „+ შეკვეთა ამ დღეს“ opens the order form with that date filled in.
 - Everything else comes from data the app already has, so the calendar adds no server endpoints.
 - `tests/frontend-wiring.test.js` checks without a browser that every `#id` the app looks up exists and every „მეტი“ item has a screen.
+
+## Activity log (part 7 of the redesign, no schema change)
+- **„მეტი“ → „აქტივობა“** (owner and manager): one Tbilisi day at a time, newest first, grouped by hour, with a person picker and a filter (all, orders, tasks, other).
+- `GET /api/activity?day=YYYY-MM-DD[&user=<id>]` builds the list from records that already exist: order history (created, status, assignee, delivery time, shop, paid), tasks created and done, task comments, write-offs, checklist ticks and shift changes. So past days show up straight away, and nothing extra is written on each action.
+- At most 500 entries per day are returned; picking one person narrows it. Traces of a deleted order or task go with it, because their history is deleted with them.

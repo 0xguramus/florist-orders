@@ -899,3 +899,16 @@ body.in-thread main{padding-bottom:calc(var(--safe-b) + 8px)}
 .cal-sh{display:flex;gap:10px;align-items:center;background:var(--card);box-shadow:var(--sh);border-radius:12px;padding:10px 12px;font-size:14px}
 .cal-sh b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:380px){.cal-c{min-height:46px}.cal-n{font-size:13px;width:24px;height:24px;line-height:24px}}
+
+/* აქტივობის ჟურნალი */
+.act-user{width:100%;margin-bottom:10px}
+.act-list{display:flex;flex-direction:column;gap:2px}
+.act-h{font-size:12px;font-weight:700;color:var(--mu);margin:12px 4px 4px;letter-spacing:.02em}
+.act{display:flex;gap:10px;align-items:flex-start;text-align:left;width:100%;border:0;background:var(--card);color:var(--tx);font:inherit;padding:10px 12px;border-radius:12px;box-shadow:var(--sh)}
+.act.go:hover{background:var(--field)}
+.act-ic{flex:none;width:30px;height:30px;border-radius:50%;background:var(--field);color:var(--mu);display:grid;place-items:center}
+.act-ic .ic{width:15px;height:15px}
+.act-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.act-t{font-size:14px;line-height:1.35}
+.act-d{font-size:13px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.act-time{flex:none;font-size:12px;color:var(--mu);padding-top:2px}
