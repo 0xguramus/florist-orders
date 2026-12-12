@@ -50,6 +50,11 @@ npx wrangler pages dev public --d1 DB=florist-local --binding APP_PASSWORD=test 
 | Rename / remove flowers | ✓ | ✓ | ✗ | ✗ |
 | Manage users (add, edit, deactivate, reset password, delete unused) | ✓ | ✗ | ✗ | ✗ |
 | List, create and download database backups | ✓ | ✗ | ✗ | ✗ |
+| Team chat: „მთელი გუნდი“ channel | ✓ | ✓ | ✓ | ✓ |
+| Team chat: shop channels (Mono / Friends) | both | both | own shop (or both) | own shop (or both) |
+| Team chat: order threads | ✓ | ✓ | ✓ | only while the order is ready or shipped |
+| Edit a chat message | own | own | own | own |
+| Delete a chat message | any | any | own | own |
 | Change own password | ✓ | ✓ | ✓ | ✓ |
 
 Managers cannot manage users at all (simplest rule: only the owner creates accounts). Safeguards: nobody can deactivate, demote or delete themselves, the last active owner cannot be removed, a user who ever created or edited a record can only be deactivated (not deleted) so history keeps the name.
@@ -113,3 +118,12 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 ## New navigation and „დღეს“ screen (part 1 of the redesign, no schema change — still v10)
 - **Bottom bar**: დღეს · შეკვეთები · დავალებები · მეტი (part 2 adds ჩატი). „შეკვეთები“ holds both the board and the list with the new-order form, switched by a segmented control at the top („დაფა“ / „სია და ახალი“); the last choice is remembered in `localStorage` (`ft:ov`). Couriers always get the board.
 - **„დღეს“** is everyone's landing screen, built only from data already loaded by `/api/bootstrap` (no new endpoint): a greeting with the Tbilisi weekday and date, quick buttons for a new order (not for couriers) and a new task, who works today, a red line when something of mine is overdue, „ჩემი შეკვეთები“ (open orders assigned to me whose day is today or earlier, by delivery time, with the next-status button; for couriers: orders ready or on the way), up to five unassigned orders of my shop with „ავიღებ“, „ჩემი დავალებები“ (open, due today, overdue or without a date) and the day's checklists. Owner/manager also see a „მაღაზია დღეს“ card (today's orders, open, overdue, unassigned, overdue tasks) linking to „დღის მიმოხილვა“, which stays in „მეტი“ and in the header.
+
+## Team chat (part 2 of the redesign, schema v11)
+- **Channels**: „მთელი გუნდი“ (everyone, couriers included), „Mono Flowers“ and „Friends Flower Shop“ (people of that shop, people with shop „both“, owner and manager). **Order threads** (`order:<id>`): one conversation per order, opened from the order card („საუბარი“). Couriers see an order thread only while the order is ready or shipped, same as the board. Tasks keep their own comments as their conversation, so there is no second thread for tasks.
+- **Tables** (v11): `chat_messages` (channel, author, text, edited/deleted time; deletion is soft so the conversation keeps its order), `chat_media` (photos, max 4 per message, same R2 bucket; they never appear in „საცავი“ and are served only to people who can see the conversation), `chat_mentions`, `chat_reads` (my last read message per conversation).
+- **Unread**: messages from others newer than my read marker, last 30 days. An order thread counts only if I'm involved (assignee, wrote there, or was mentioned); others still appear in the list without a count. A red „@“ count means someone mentioned me. The ჩატი tab shows the total.
+- **Mentions**: type `@` and pick a person; the list offers only people who can see that conversation.
+- **Live updates** without extra services: an open conversation asks for new and changed messages every 3 s (`?after=<last id>&since=<server time>`), the list every 10 s while open and every 30 s in the background.
+- **Deleting an order** also deletes its thread and the thread's photos. A person who wrote or was mentioned in chat can only be deactivated, not deleted.
+- **Endpoints**: `GET /api/chat`, `GET|POST /api/chat/messages`, `PATCH|DELETE /api/chat/messages/:id`, `POST /api/chat/messages/:id/photos`, `GET /api/chat/messages/:id/photos/:mid`, `POST /api/chat/read`.
