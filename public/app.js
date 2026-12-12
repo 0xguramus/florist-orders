@@ -157,7 +157,7 @@ function maybeSync(maxAge = 30000) {
 }
 function renderCurrent() {
   const v = document.body.dataset.view;
-  if (v === 'today') renderToday(); else if (v === 'chat') renderChat(); else if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'calendar') renderCalendar(); else if (v === 'dash') loadDash();
+  if (v === 'today') renderToday(); else if (v === 'chat') renderChat(); else if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'calendar') renderCalendar(); else if (v === 'activity') { renderActivity(); loadActivity(); } else if (v === 'dash') loadDash();
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
@@ -214,12 +214,12 @@ const woRange = makeRange($('#range-writeoffs'), { initial: 'all', withAll: true
 const summaryRange = makeRange($('#range-summary'), { initial: 'today', onChange: () => renderSummary() });
 
 /* ---------- ნავიგაცია ---------- */
-const MORE_VIEWS = ['dash', 'writeoff', 'summary', 'media', 'shifts', 'calendar'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
+const MORE_VIEWS = ['dash', 'writeoff', 'summary', 'media', 'shifts', 'calendar', 'activity'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
 const ORDER_VIEWS = ['board', 'orders'];                                  // „შეკვეთები“ ჩანართი: დაფა ან სია (ახალი შეკვეთის ფორმით)
 // ბოლოს არჩეული ხედი (დაფა/სია) ახსოვს; კურიერს მხოლოდ დაფა აქვს
 const ordersPref = () => { if (isRole('courier')) return 'board'; try { return localStorage.getItem('ft:ov') === 'orders' ? 'orders' : 'board'; } catch { return 'board'; } };
 function show(view) {
-  if ((view === 'staff' && !can.users) || (view === 'media' && !can.media) || (view === 'writeoff' && !can.writeoffs) || (view === 'summary' && !can.writeoffs) || (view === 'dash' && !isMgrRole())) view = 'orders';
+  if ((view === 'staff' && !can.users) || (view === 'media' && !can.media) || (view === 'writeoff' && !can.writeoffs) || (view === 'summary' && !can.writeoffs) || (view === 'dash' && !isMgrRole()) || (view === 'activity' && !isMgrRole())) view = 'orders';
   const tabOf = MORE_VIEWS.includes(view) ? 'more' : ORDER_VIEWS.includes(view) ? 'orders' : view;
   if (ORDER_VIEWS.includes(view)) { try { localStorage.setItem('ft:ov', view); } catch {} $$('.seg [data-ov]').forEach(b => { const on = b.dataset.ov === view; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); }); }
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === tabOf));
@@ -237,7 +237,7 @@ $$('.tab').forEach(t => t.addEventListener('click', () => {
 }));
 $$('.seg').forEach(el => el.addEventListener('click', e => { const b = e.target.closest('[data-ov]'); if (b) show(b.dataset.ov); }));
 function openMore() {
-  $$('#dlg-more [data-go]').forEach(b => { const v = b.dataset.go; b.hidden = (v === 'dash' && !isMgrRole()) || (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs); });
+  $$('#dlg-more [data-go]').forEach(b => { const v = b.dataset.go; b.hidden = ((v === 'dash' || v === 'activity') && !isMgrRole()) || (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs); });
   $$('#dlg-more [data-act]').forEach(b => { b.hidden = !isMgrRole(); });
   $('#dlg-more').showModal();
 }
@@ -3102,6 +3102,63 @@ function renderCalDay() {
     const row = e.target.closest('[data-oid]'); if (row) { openOrder(row.dataset.oid); return; }
     const tc = e.target.closest('.tcard'); if (tc) openTask(tc.dataset.id);
   });
+})();
+
+// ===== აქტივობის ჟურნალი (მფლობელი/მენეჯერი) =====
+// ერთი დღე თბილისის დროით: ვინ რა გააკეთა. სერვერი აწყობს არსებული ჩანაწერებიდან (GET /api/activity).
+const ACT = { day: null, user: '', filter: 'all', items: [], more: false, loading: false, err: '' };
+const ACT_ICON = { order: 'i-board', task: 'i-task', writeoff: 'i-waste', checklist: 'i-check', shift: 'i-cal' };
+const actGroup = k => k.startsWith('order_') ? 'order' : k.startsWith('task_') ? 'task' : k.startsWith('checklist_') ? 'checklist' : k;
+const actToday = () => toDateInput(new Date());
+async function loadActivity() {
+  if (!ACT.day) ACT.day = actToday();
+  const day = ACT.day, user = ACT.user;
+  ACT.loading = true; ACT.err = ''; renderActivity();
+  try {
+    const r = await api(`activity?day=${day}${user ? `&user=${user}` : ''}`);
+    if (day !== ACT.day || user !== ACT.user) return;   // მომხმარებელმა უკვე სხვა დღე აირჩია
+    ACT.items = r.items; ACT.more = r.more;
+  } catch (e) { if (day === ACT.day) { ACT.items = []; ACT.err = e.message; } }
+  finally { if (day === ACT.day && user === ACT.user) { ACT.loading = false; renderActivity(); } }
+}
+function renderActivity() {
+  if (!ACT.day) ACT.day = actToday();
+  const dt = dayDate(ACT.day), today = actToday();
+  $('#act-label').textContent = ACT.day === today ? 'დღეს' : `${WEEKDAY_KA[dt.getDay()]}, ${dt.getDate()} ${MONTHS[dt.getMonth()]}`;
+  $('#act-next').disabled = ACT.day >= today;
+  $('#act-this').hidden = ACT.day === today;
+  const sel = $('#act-user'), want = [''].concat(db.team.map(u => String(u.id)));
+  if ([...sel.options].map(o => o.value).join() !== want.join()) sel.innerHTML = '<option value="">ყველა თანამშრომელი</option>' + db.team.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('');
+  sel.value = ACT.user;
+  $$('#act-filter [data-af]').forEach(b => { const on = b.dataset.af === ACT.filter; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); });
+  const box = $('#act-list');
+  if (ACT.loading && !ACT.items.length) { box.innerHTML = '<p class="meta">იტვირთება…</p>'; return; }
+  if (ACT.err) { box.innerHTML = `<p class="muted-card">${esc(ACT.err)}</p>`; return; }
+  const items = ACT.items.filter(i => ACT.filter === 'all' || (ACT.filter === 'other' ? !['order', 'task'].includes(actGroup(i.kind)) : actGroup(i.kind) === ACT.filter));
+  if (!items.length) { box.innerHTML = '<p class="muted-card">ამ დღეს ჩანაწერი არ არის.</p>'; return; }
+  let hour = null;
+  box.innerHTML = items.map(i => {
+    const d = new Date(i.at), h = d.getHours();
+    const head = h !== hour ? `<div class="act-h">${pad(h)}:00</div>` : '';
+    hour = h;
+    const detail = i.kind === 'order_due' ? `${i.from ? fmtWhen(i.from) : '—'} → ${i.to ? fmtWhen(i.to) : '—'}` : i.detail;
+    const tag = i.link ? 'button type="button"' : 'div';
+    return `${head}<${tag} class="act${i.link ? ' go' : ''}"${i.link ? ` data-link="${esc(i.link)}"` : ''}>
+      <span class="act-ic"><svg class="ic"><use href="#${ACT_ICON[actGroup(i.kind)] || 'i-clock'}"/></svg></span>
+      <span class="act-main"><span class="act-t"><b>${esc(i.by || 'უცნობი')}</b> ${esc(i.text)}</span>${detail ? `<span class="act-d">${esc(detail)}</span>` : ''}</span>
+      <small class="act-time">${pad(d.getHours())}:${pad(d.getMinutes())}</small>
+    </${i.link ? 'button' : 'div'}>`;
+  }).join('') + (ACT.more ? '<p class="meta">ნაჩვენებია ბოლო 500 ჩანაწერი. დანარჩენის სანახავად აირჩიეთ კონკრეტული თანამშრომელი.</p>' : '');
+}
+(() => {
+  const go = delta => { const d = dayDate(ACT.day || actToday()); d.setDate(d.getDate() + delta); const n = toDateInput(d); if (n > actToday()) return; ACT.day = n; ACT.items = []; loadActivity(); };
+  $('#act-prev').onclick = () => go(-1);
+  $('#act-next').onclick = () => go(1);
+  $('#act-this').onclick = () => { ACT.day = actToday(); ACT.items = []; loadActivity(); };
+  $('#act-back').onclick = () => show('today');
+  $('#act-user').onchange = e => { ACT.user = e.target.value; ACT.items = []; loadActivity(); };
+  $('#act-filter').addEventListener('click', e => { const b = e.target.closest('[data-af]'); if (!b) return; ACT.filter = b.dataset.af; renderActivity(); });
+  $('#act-list').addEventListener('click', e => { const b = e.target.closest('[data-link]'); if (b) openNotifLink(b.dataset.link); });
 })();
 
 // ===== შეტყობინებები (ზარი სათაურში) =====

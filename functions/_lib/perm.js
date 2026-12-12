@@ -11,6 +11,7 @@
 //   checklists  everybody sees (and ticks) the checklists whose roles + shop fit them; owner/manager see all, and only they manage templates and history
 //   chat    everyone; channel/thread visibility is checked in _lib/chat.js
 //   notifications  everyone, own only (handlers filter by user_id)
+//   activity       owner/manager: the team's day log
 //   courier sees only orders that are ready/shipped and may move them to shipped/delivered (PATCH, checked in _lib/orders.js); no write-offs, media, summary
 export const ROLES = ['owner', 'manager', 'florist', 'courier'];
 export const SHOPS = ['mono', 'friends', 'both'];
@@ -78,6 +79,9 @@ const RULES = [
   // შეტყობინებები (ზარი): ყველა მხოლოდ საკუთარს ხედავს და ნიშნავს (handler ფილტრავს user_id-ით)
   ['GET', /^\/api\/notifications$/, ALL],
   ['POST', /^\/api\/notifications\/read$/, ALL],
+
+  // აქტივობის ჟურნალი (ვინ რა გააკეთა დღის განმავლობაში) — მხოლოდ მფლობელი/მენეჯერი
+  ['GET', /^\/api\/activity$/, MGR],
 
   // დღის მიმოხილვა — მხოლოდ მფლობელი/მენეჯერი
   ['GET', /^\/api\/dashboard$/, MGR],
