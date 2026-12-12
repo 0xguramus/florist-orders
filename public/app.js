@@ -157,7 +157,7 @@ function maybeSync(maxAge = 30000) {
 }
 function renderCurrent() {
   const v = document.body.dataset.view;
-  if (v === 'today') renderToday(); else if (v === 'chat') renderChat(); else if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'calendar') renderCalendar(); else if (v === 'activity') { renderActivity(); loadActivity(); } else if (v === 'dash') loadDash();
+  if (v === 'today') renderToday(); else if (v === 'chat') renderChat(); else if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'calendar') renderCalendar(); else if (v === 'activity') { renderActivity(); loadActivity(); } else if (v === 'automations') { renderAutomations(); loadAutomations(); } else if (v === 'dash') loadDash();
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
@@ -214,12 +214,12 @@ const woRange = makeRange($('#range-writeoffs'), { initial: 'all', withAll: true
 const summaryRange = makeRange($('#range-summary'), { initial: 'today', onChange: () => renderSummary() });
 
 /* ---------- ნავიგაცია ---------- */
-const MORE_VIEWS = ['dash', 'writeoff', 'summary', 'media', 'shifts', 'calendar', 'activity'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
+const MORE_VIEWS = ['dash', 'writeoff', 'summary', 'media', 'shifts', 'calendar', 'activity', 'automations'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
 const ORDER_VIEWS = ['board', 'orders'];                                  // „შეკვეთები“ ჩანართი: დაფა ან სია (ახალი შეკვეთის ფორმით)
 // ბოლოს არჩეული ხედი (დაფა/სია) ახსოვს; კურიერს მხოლოდ დაფა აქვს
 const ordersPref = () => { if (isRole('courier')) return 'board'; try { return localStorage.getItem('ft:ov') === 'orders' ? 'orders' : 'board'; } catch { return 'board'; } };
 function show(view) {
-  if ((view === 'staff' && !can.users) || (view === 'media' && !can.media) || (view === 'writeoff' && !can.writeoffs) || (view === 'summary' && !can.writeoffs) || (view === 'dash' && !isMgrRole()) || (view === 'activity' && !isMgrRole())) view = 'orders';
+  if ((view === 'staff' && !can.users) || (view === 'media' && !can.media) || (view === 'writeoff' && !can.writeoffs) || (view === 'summary' && !can.writeoffs) || (view === 'dash' && !isMgrRole()) || (view === 'activity' && !isMgrRole()) || (view === 'automations' && !isMgrRole())) view = 'orders';
   const tabOf = MORE_VIEWS.includes(view) ? 'more' : ORDER_VIEWS.includes(view) ? 'orders' : view;
   if (ORDER_VIEWS.includes(view)) { try { localStorage.setItem('ft:ov', view); } catch {} $$('.seg [data-ov]').forEach(b => { const on = b.dataset.ov === view; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); }); }
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === tabOf));
@@ -237,7 +237,7 @@ $$('.tab').forEach(t => t.addEventListener('click', () => {
 }));
 $$('.seg').forEach(el => el.addEventListener('click', e => { const b = e.target.closest('[data-ov]'); if (b) show(b.dataset.ov); }));
 function openMore() {
-  $$('#dlg-more [data-go]').forEach(b => { const v = b.dataset.go; b.hidden = ((v === 'dash' || v === 'activity') && !isMgrRole()) || (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs); });
+  $$('#dlg-more [data-go]').forEach(b => { const v = b.dataset.go; b.hidden = ((v === 'dash' || v === 'activity' || v === 'automations') && !isMgrRole()) || (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs); });
   $$('#dlg-more [data-act]').forEach(b => { b.hidden = !isMgrRole(); });
   $('#dlg-more').showModal();
 }
@@ -913,7 +913,7 @@ function histText(h) {
 function renderHistory() {
   const box = $('#od-hist'); if (!box) return;
   if (!odHist) { box.innerHTML = '<li class="meta">იტვირთება…</li>'; return; }
-  box.innerHTML = odHist.length ? odHist.map(h => `<li><div class="h-t"><b>${esc(h.by || '—')}</b><small>${fmtWhen(h.at)}</small></div><div class="h-d">${histText(h)}</div></li>`).join('')
+  box.innerHTML = odHist.length ? odHist.map(h => `<li><div class="h-t"><b>${esc(h.by || 'ავტომატიზაცია')}</b><small>${fmtWhen(h.at)}</small></div><div class="h-d">${histText(h)}</div></li>`).join('')
     : '<li class="meta">ისტორია ჯერ არ არის.</li>';
 }
 async function loadHistory() {
@@ -3145,7 +3145,7 @@ function renderActivity() {
     const tag = i.link ? 'button type="button"' : 'div';
     return `${head}<${tag} class="act${i.link ? ' go' : ''}"${i.link ? ` data-link="${esc(i.link)}"` : ''}>
       <span class="act-ic"><svg class="ic"><use href="#${ACT_ICON[actGroup(i.kind)] || 'i-clock'}"/></svg></span>
-      <span class="act-main"><span class="act-t"><b>${esc(i.by || 'უცნობი')}</b> ${esc(i.text)}</span>${detail ? `<span class="act-d">${esc(detail)}</span>` : ''}</span>
+      <span class="act-main"><span class="act-t"><b>${esc(i.by || (i.userId == null ? 'ავტომატიზაცია' : 'უცნობი'))}</b> ${esc(i.text)}</span>${detail ? `<span class="act-d">${esc(detail)}</span>` : ''}</span>
       <small class="act-time">${pad(d.getHours())}:${pad(d.getMinutes())}</small>
     </${i.link ? 'button' : 'div'}>`;
   }).join('') + (ACT.more ? '<p class="meta">ნაჩვენებია ბოლო 500 ჩანაწერი. დანარჩენის სანახავად აირჩიეთ კონკრეტული თანამშრომელი.</p>' : '');
@@ -3159,6 +3159,98 @@ function renderActivity() {
   $('#act-user').onchange = e => { ACT.user = e.target.value; ACT.items = []; loadActivity(); };
   $('#act-filter').addEventListener('click', e => { const b = e.target.closest('[data-af]'); if (!b) return; ACT.filter = b.dataset.af; renderActivity(); });
   $('#act-list').addEventListener('click', e => { const b = e.target.closest('[data-link]'); if (b) openNotifLink(b.dataset.link); });
+})();
+
+// ===== ავტომატიზაციები (მფლობელი/მენეჯერი) =====
+// „როცა … → მაშინ …“ წესები შეკვეთებისთვის. სერვერი ასრულებს შეკვეთის შექმნისა და სტატუსის ცვლილებისას.
+const AU = { list: [], loaded: false, editing: null };
+const AU_SHOP = { mono: 'Mono Flowers', friends: 'Friends Flower Shop' };
+function auSentence(r) {
+  const when = r.trigger === 'order_created' ? 'როცა ახალი შეკვეთა შეიქმნება' : `როცა შეკვეთა გახდება „${STATUS_KA[r.status] || r.status}“`;
+  const filt = [r.shop ? AU_SHOP[r.shop] : '', r.delivery === 'delivery' ? 'მიტანით' : r.delivery === 'pickup' ? 'თვითგატანით' : ''].filter(Boolean).join(', ');
+  const who = esc(r.userName || '—');
+  const then = r.action === 'assign' ? `მიანიჭე: ${who} (თუ შემსრულებელი ჯერ არ ჰყავს)`
+    : r.action === 'notify' ? `შეატყობინე: ${who}`
+    : `შექმენი დავალება „${esc(r.taskTitle)}“${r.userId ? `, შემსრულებელი ${who}` : ''}${r.taskDueMin != null ? `, ვადა ${auDueText(r.taskDueMin)}` : ''}`;
+  return `<b>${when}</b>${filt ? ` <span class="meta">(${esc(filt)})</span>` : ''}<br>→ ${then}`;
+}
+const auDueText = m => m === 0 ? 'მაშინვე' : m % 60 === 0 ? `${m / 60} სთ-ში` : `${m} წთ-ში`;
+async function loadAutomations() {
+  try { AU.list = (await api('automations')).automations; AU.loaded = true; renderAutomations(); }
+  catch (e) { if (e.status !== 401) { toast(e.message); if (!AU.loaded) { AU.list = []; renderAutomations(); } } }
+}
+function renderAutomations() {
+  const box = $('#au-list');
+  if (!AU.loaded) { box.innerHTML = '<p class="meta">იტვირთება…</p>'; return; }
+  box.innerHTML = AU.list.map(r => `<article class="card au-card${r.active ? '' : ' off'}" data-id="${r.id}">
+    <p class="au-s">${auSentence(r)}</p>
+    <div class="au-meta"><span class="meta">${r.fired ? `შესრულდა ${r.fired}-ჯერ` : 'ჯერ არ შესრულებულა'}${r.by ? ` · დაამატა ${esc(r.by)}` : ''}</span></div>
+    <div class="card-a">
+      <button class="btn ghost sm" data-autog="${r.id}">${r.active ? 'გამორთვა' : 'ჩართვა'}</button>
+      <button class="btn ghost sm" data-auedit="${r.id}"><svg class="ic"><use href="#i-edit"/></svg>შეცვლა</button>
+      <button class="btn danger sm" data-audel="${r.id}"><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button>
+    </div>
+  </article>`).join('') || `<div class="muted-card au-empty"><p>წესი ჯერ არ არის. მაგალითად:</p>
+    <ul><li>როცა შეკვეთა გახდება „მზადაა“ (Mono, მიტანით) → მიანიჭე კურიერს</li><li>როცა ახალი შეკვეთა შეიქმნება → შეატყობინე მენეჯერს</li><li>როცა შეკვეთა გახდება „აწყობაშია“ → შექმენი დავალება „ბარათის დაწერა“</li></ul></div>`;
+}
+function auFormSync() {
+  const trig = $('#au-trigger').value, act = $('#au-action').value;
+  $('#au-status-l').hidden = trig !== 'order_status';
+  $('#au-task-l').hidden = act !== 'task'; $('#au-due-l').hidden = act !== 'task';
+  $('#au-user-l').querySelector('span').textContent = act === 'task' ? 'შემსრულებელი (არასავალდებულო)' : act === 'assign' ? 'ვის მიენიჭოს' : 'ვის შეატყობინოს';
+  const sel = $('#au-user'), keep = sel.value;
+  const people = db.team.filter(u => u.active !== false);
+  sel.innerHTML = (act === 'task' ? '<option value="">არავინ</option>' : '<option value="" disabled>აირჩიეთ…</option>') + people.map(u => `<option value="${u.id}">${esc(u.name)} · ${esc(ROLE_KA[u.role] || u.role)}</option>`).join('');
+  sel.value = keep && people.some(u => String(u.id) === keep) ? keep : '';
+}
+function openAutoForm(r) {
+  AU.editing = r ? r.id : null;
+  $('#au-title').textContent = r ? 'წესის შეცვლა' : 'ახალი წესი';
+  $('#au-trigger').value = r?.trigger || 'order_status';
+  $('#au-status').innerHTML = Object.keys(STATUS_KA).map(s => `<option value="${s}">${esc(STATUS_KA[s])}</option>`).join('');
+  $('#au-status').value = r?.status || 'ready';
+  $('#au-shop').value = r?.shop || ''; $('#au-delivery').value = r?.delivery || '';
+  $('#au-action').value = r?.action || 'assign';
+  auFormSync();
+  $('#au-user').value = r?.userId != null ? String(r.userId) : '';
+  $('#au-task').value = r?.taskTitle || ''; $('#au-due').value = r?.taskDueMin != null ? String(r.taskDueMin) : '';
+  $('#au-err').textContent = '';
+  $('#dlg-auto').showModal();
+}
+(() => {
+  $('#au-back').onclick = () => show('today');
+  $('#au-new').onclick = () => openAutoForm(null);
+  $('#au-trigger').onchange = auFormSync; $('#au-action').onchange = auFormSync;
+  $('#au-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const act = $('#au-action').value, uid = $('#au-user').value;
+    const body = { trigger: $('#au-trigger').value, status: $('#au-trigger').value === 'order_status' ? $('#au-status').value : null,
+      shop: $('#au-shop').value || null, delivery: $('#au-delivery').value || null, action: act, userId: uid ? Number(uid) : null,
+      taskTitle: act === 'task' ? $('#au-task').value.trim() : '', taskDueMin: act === 'task' && $('#au-due').value !== '' ? Number($('#au-due').value) : null };
+    const old = AU.editing != null ? AU.list.find(x => x.id === AU.editing) : null;
+    if (old) body.active = old.active;
+    const btn = $('#au-save'); btn.disabled = true; $('#au-err').textContent = '';
+    try {
+      await api(AU.editing != null ? `automations/${AU.editing}` : 'automations', { method: AU.editing != null ? 'PUT' : 'POST', body });
+      $('#dlg-auto').close(); toast(AU.editing != null ? 'წესი შეიცვალა.' : 'წესი დაემატა.'); loadAutomations();
+    } catch (err) { $('#au-err').textContent = err.message; }
+    finally { btn.disabled = false; }
+  });
+  $('#au-list').addEventListener('click', async e => {
+    const tg = e.target.closest('[data-autog]'), ed = e.target.closest('[data-auedit]'), del = e.target.closest('[data-audel]');
+    if (ed) { openAutoForm(AU.list.find(x => String(x.id) === ed.dataset.auedit)); return; }
+    if (tg) {
+      const r = AU.list.find(x => String(x.id) === tg.dataset.autog); if (!r) return;
+      try { await api(`automations/${r.id}`, { method: 'PUT', body: { active: !r.active } }); toast(r.active ? 'წესი გამოირთო.' : 'წესი ჩაირთო.'); loadAutomations(); }
+      catch (err) { toast(err.message); }
+      return;
+    }
+    if (del) {
+      if (!confirm('წავშალოთ ეს წესი? უკვე შექმნილი დავალებები და მინიჭებები დარჩება.')) return;
+      try { await api(`automations/${del.dataset.audel}`, { method: 'DELETE' }); toast('წესი წაიშალა.'); loadAutomations(); }
+      catch (err) { toast(err.message); }
+    }
+  });
 })();
 
 // ===== შეტყობინებები (ზარი სათაურში) =====
