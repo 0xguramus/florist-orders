@@ -62,6 +62,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS chat_mentions (message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY (message_id, user_id))`,
   `CREATE INDEX IF NOT EXISTS idx_chat_mentions_user ON chat_mentions(user_id, message_id)`,
   `CREATE TABLE IF NOT EXISTS chat_reads (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, channel TEXT NOT NULL, last_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, channel))`,
+  // v13: შეტყობინებები (ზარი). link: 'order:<id>' | 'task:<id>' | 'chat:<არხი>@<შეტყობინება>'. read_at — როდის წაიკითხა.
+  `CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link TEXT NOT NULL, actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), read_at TEXT)`,
+  `CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id)`,
+  `CREATE INDEX IF NOT EXISTS idx_notifications_link ON notifications(link)`,
 ];
 
 // v6: ავტორის მიბმა (nullable: ძველი ჩანაწერები NULL-ად რჩება). ALTER ADD COLUMN განმეორებადი არ არის, ამიტომ სვეტის არსებობას ვამოწმებთ.
@@ -124,7 +128,7 @@ async function seedShiftPresets(db) {
 }
 
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '12';
+export const SCHEMA_VERSION = '13';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {

@@ -3008,9 +3008,82 @@ setInterval(() => {
 }, 5000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && booted) { loadChatList(); pollThread(); } });
 
+// ===== შეტყობინებები (ზარი სათაურში) =====
+// სერვერი ქმნის: შემსრულებლად დანიშვნა, ჩატში მოხსენიება, კომენტარი დავალებაზე, შეკვეთის სტატუსი, მისატანი შეკვეთა (კურიერს).
+// განახლება: ყოველ წუთში (ხილულ გვერდზე) და გვერდზე დაბრუნებისას.
+const NT = { items: [], more: false, unread: 0, at: 0, loading: false };
+const NT_ICON = { order_assigned: 'i-board', order_status: 'i-board', order_ready: 'i-pin', task_assigned: 'i-list', task_done: 'i-check', task_comment: 'i-chat', mention: 'i-at' };
+function ntAgo(iso) {
+  const d = new Date(iso); if (isNaN(d)) return '';
+  const m = Math.round((Date.now() - d) / 60000);
+  if (m < 1) return 'ახლახან';
+  if (m < 60) return `${m} წთ. წინ`;
+  if (m < 60 * 12 && d.toDateString() === new Date().toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return fmtWhen(iso);
+}
+function updateNotifBadge() {
+  const b = $('#notif-badge'); if (!b) return;
+  b.hidden = !NT.unread; b.textContent = NT.unread > 99 ? '99+' : String(NT.unread);
+  $('#btn-notif').setAttribute('aria-label', NT.unread ? `შეტყობინებები, ${NT.unread} ახალი` : 'შეტყობინებები');
+}
+async function loadNotifs(older = false) {
+  if (!ME || NT.loading) return;
+  NT.loading = true;
+  try {
+    const last = NT.items[NT.items.length - 1];
+    const r = await api(older && last ? `notifications?before=${last.id}` : 'notifications');
+    if (older) NT.items = NT.items.concat(r.items);
+    else { NT.items = r.items; NT.more = r.more; }
+    if (older) NT.more = r.more;
+    NT.unread = r.unread; NT.at = Date.now();
+    updateNotifBadge();
+    if ($('#dlg-notif').open) renderNotifs();
+  } catch (e) { if (e.status && e.status !== 401 && $('#dlg-notif').open) toast(e.message); }
+  finally { NT.loading = false; }
+}
+function renderNotifs() {
+  const box = $('#nt-list');
+  $('#nt-all').hidden = !NT.unread; $('#nt-more').hidden = !NT.more;
+  if (!NT.items.length) { box.innerHTML = '<p class="meta nt-empty">ახალი არაფერია. აქ გამოჩნდება, როცა შეკვეთას ან დავალებას მოგანდობენ, ჩატში მოგიხსენიებენ ან თქვენს შეკვეთას სტატუსი შეეცვლება.</p>'; return; }
+  box.innerHTML = NT.items.map(n => `<button type="button" class="nt${n.read ? '' : ' new'}" data-nt="${n.id}">
+      <span class="nt-ic"><svg class="ic"><use href="#${NT_ICON[n.kind] || 'i-bell'}"/></svg></span>
+      <span class="nt-main"><b>${esc(n.title)}</b>${n.body ? `<span class="nt-body">${esc(n.body)}</span>` : ''}<small>${n.actor ? `${esc(n.actor)} · ` : ''}${ntAgo(n.at)}</small></span>
+    </button>`).join('');
+}
+async function markNotifs(body) {
+  try { const r = await api('notifications/read', { method: 'POST', body }); NT.unread = r.unread; updateNotifBadge(); }
+  catch (e) { if (e.status !== 401) toast(e.message); }
+}
+// ბმულის გახსნა: 'order:12' | 'task:5' | 'chat:<არხი>@<id>'
+function openNotifLink(link) {
+  let m;
+  if ((m = /^order:(\d+)$/.exec(link))) {
+    if (db.orders.some(o => sameId(o.id, m[1]))) { openOrder(m[1]); return true; }
+    toast(isRole('courier') ? 'ეს შეკვეთა თქვენს სიაში აღარ არის.' : 'ეს შეკვეთა ვერ მოიძებნა. შესაძლოა წაშლილია.'); return false;
+  }
+  if ((m = /^task:(\d+)$/.exec(link))) {
+    if (taskById(m[1])) { openTask(m[1]); return true; }
+    toast('ეს დავალება ვერ მოიძებნა. შესაძლოა წაშლილია.'); return false;
+  }
+  if ((m = /^chat:([a-z]+(?::\d+)?)@\d+$/.exec(link))) { openChat(m[1]); return true; }
+  return false;
+}
+$('#btn-notif').onclick = () => { renderNotifs(); $('#dlg-notif').showModal(); loadNotifs(); };
+$('#nt-all').onclick = async () => { NT.items.forEach(n => { n.read = true; }); NT.unread = 0; updateNotifBadge(); renderNotifs(); await markNotifs({ all: true }); };
+$('#nt-more').onclick = () => loadNotifs(true);
+$('#nt-list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-nt]'); if (!b) return;
+  const n = NT.items.find(x => String(x.id) === b.dataset.nt); if (!n) return;
+  if (!n.read) { n.read = true; NT.unread = Math.max(0, NT.unread - 1); updateNotifBadge(); markNotifs({ ids: [n.id] }); }
+  dlgClose($('#dlg-notif'));
+  if (!booted || !openNotifLink(n.link)) renderNotifs();
+});
+setInterval(() => { if (booted && document.visibilityState === 'visible' && Date.now() - NT.at > 60000) loadNotifs(); }, 10000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && booted && Date.now() - NT.at > 15000) loadNotifs(); });
+
 function startUI() {
   applyRole(); resetForm(); resetWoForm(); renderOrders();
-  loadChatList();
+  loadChatList(); loadNotifs();
   show('today');   // ყველას მთავარი ეკრანი — „დღეს“ (მენეჯერს „დღის მიმოხილვა“ ერთი შეხებით აქვს)
   booted = true;
   // ჩატვირთვის ეკრანი DOM-იდან ამოვიღოთ, რომ „იტვირთება…“ აღარსად გამოჩნდეს

@@ -10,6 +10,7 @@
 //   tasks   everyone sees all tasks and comments; owner/manager create/assign/edit/delete anything; florist/courier create for themselves, change status of their own or unassigned-in-their-shop tasks, delete only their own
 //   checklists  everybody sees (and ticks) the checklists whose roles + shop fit them; owner/manager see all, and only they manage templates and history
 //   chat    everyone; channel/thread visibility is checked in _lib/chat.js
+//   notifications  everyone, own only (handlers filter by user_id)
 //   courier sees only orders that are ready/shipped and may move them to shipped/delivered (PATCH, checked in _lib/orders.js); no write-offs, media, summary
 export const ROLES = ['owner', 'manager', 'florist', 'courier'];
 export const SHOPS = ['mono', 'friends', 'both'];
@@ -73,6 +74,10 @@ const RULES = [
   ['DELETE', /^\/api\/chat\/messages\/[^/]+$/, ALL],
   ['POST', /^\/api\/chat\/messages\/[^/]+\/photos$/, ALL],
   ['GET', /^\/api\/chat\/messages\/[^/]+\/photos\/[^/]+$/, ALL],
+
+  // შეტყობინებები (ზარი): ყველა მხოლოდ საკუთარს ხედავს და ნიშნავს (handler ფილტრავს user_id-ით)
+  ['GET', /^\/api\/notifications$/, ALL],
+  ['POST', /^\/api\/notifications\/read$/, ALL],
 
   // დღის მიმოხილვა — მხოლოდ მფლობელი/მენეჯერი
   ['GET', /^\/api\/dashboard$/, MGR],

@@ -53,6 +53,7 @@ npx wrangler pages dev public --d1 DB=florist-local --binding APP_PASSWORD=test 
 | Team chat: „მთელი გუნდი“ channel | ✓ | ✓ | ✓ | ✓ |
 | Team chat: shop channels (Mono / Friends) | both | both | own shop (or both) | own shop (or both) |
 | Team chat: order threads | ✓ | ✓ | ✓ | only while the order is ready or shipped |
+| Notifications (bell): own only | ✓ | ✓ | ✓ | ✓ |
 | Edit a chat message | own | own | own | own |
 | Delete a chat message | any | any | own | own |
 | Change own password | ✓ | ✓ | ✓ | ✓ |
@@ -133,3 +134,17 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 - **Old clients are safe**: `PUT /api/orders/:id` changes only the new fields present in the body, so an older cached app can't wipe them. `PATCH` also takes `paid` (not for couriers); paid changes go to the order history.
 - **Couriers** get the recipient, phone, address, window and paid flag, but not the customer's name/phone or the card text (the server blanks them).
 - **UI**: a „მომხმარებელი და მიტანა“ card in the order form (მიტანა / თვითგატანა / არ ვიცი), the window end next to the delivery time, address and „გადასახდელია“ on board, list and „დღეს“ cards, a details block in the order dialog with tap-to-call phones, the address opening in Google Maps and a one-tap paid toggle, search by name, phone, address, note or card text, and the new columns in the CSV export.
+
+## Notifications (part 5 of the redesign, schema v13)
+- **New table** `notifications` (user, kind, title, body, link, actor, created/read time). Everything is created on the server, and nobody is notified about their own action.
+- **Who gets what**:
+  - an order or task assigned to you;
+  - a status change on an order you created or are assigned to;
+  - an order turning „მზადაა“ that is not a pickup → the active couriers of that shop (all couriers when the order has no shop), with the address;
+  - your task done by someone else → you, as its creator;
+  - a comment on a task you created or are assigned to;
+  - an @mention in chat (editing the message updates the text, deleting it removes the notification).
+- **Clean-up**: deleting an order or a task deletes its notifications (and the order thread's mentions). On each first-page read, read notifications older than 60 days and any older than 120 days are removed for that user.
+- **API**: `GET /api/notifications[?before=<id>]` → `{items, more, unread}`, 30 per page, own only. `POST /api/notifications/read` with `{ids:[…]}` or `{all:true}`.
+- **UI**: a bell in the header with the unread count, refreshed every minute while the page is visible; the list opens the order, the task or the chat, and has „ყველა წაკითხულია“.
+- **Not yet**: phone (web push) notifications. They need VAPID keys stored as secrets in Cloudflare, so they wait for the owner's go-ahead.
