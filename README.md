@@ -148,3 +148,10 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 - **API**: `GET /api/notifications[?before=<id>]` → `{items, more, unread}`, 30 per page, own only. `POST /api/notifications/read` with `{ids:[…]}` or `{all:true}`.
 - **UI**: a bell in the header with the unread count, refreshed every minute while the page is visible; the list opens the order, the task or the chat, and has „ყველა წაკითხულია“.
 - **Not yet**: phone (web push) notifications. They need VAPID keys stored as secrets in Cloudflare, so they wait for the owner's go-ahead.
+
+## Calendar (part 6 of the redesign, no schema change)
+- **„მეტი“ → „კალენდარი“**: a month grid starting on Monday. Each day shows the number of orders (red when one is late), a dot for tasks due that day and a dot for shifts.
+- Orders sit on their delivery day (`dueAt`), or on the order date when no delivery time is set; cancelled orders are left out. Tasks sit on their due day. Shifts are read once per month from `GET /api/shifts?from=&to=` (the 42-day grid, within the 90-day limit).
+- Tapping a day lists that day's orders (with the same quick buttons as on „დღეს“), tasks and shifts. „ჩემი“ narrows it to what is assigned to me or created by me, and my own shifts. „+ შეკვეთა ამ დღეს“ opens the order form with that date filled in.
+- Everything else comes from data the app already has, so the calendar adds no server endpoints.
+- `tests/frontend-wiring.test.js` checks without a browser that every `#id` the app looks up exists and every „მეტი“ item has a screen.
