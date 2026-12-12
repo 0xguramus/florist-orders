@@ -337,6 +337,15 @@ label>.hint{margin:6px 0 0}
 .btn.sm.ghost{background:var(--field)}
 .back{margin:6px 0 10px!important;padding:8px 10px!important}
 .staff-list{margin-top:14px}
+.bk-lead{margin-top:-4px}
+.bk-st{margin:0 0 4px;font-size:14px;font-weight:600}
+.bk-st.ok{color:var(--ac)}
+.bk-st.err{color:var(--red)}
+.bk-list{list-style:none;margin:8px 0 0;padding:0}
+.bk-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--bd-2)}
+.bk-n{display:flex;flex-direction:column;font-size:14px;font-weight:600}
+.bk-n small{font-size:12px;font-weight:400;color:var(--mu)}
+.bk-more{margin:8px 0 0;font-size:13px;color:var(--mu)}
 .user.off{opacity:.72}
 .role{font-size:12.5px;font-weight:600;border-radius:999px;padding:4px 12px;background:var(--ac-2);color:var(--ac);white-space:nowrap}
 .role.r-manager{background:var(--warn-bg);color:var(--warn-tx)}

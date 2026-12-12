@@ -73,6 +73,19 @@ export async function insertMedia(db, env, { key, mime, kind, name, size, width,
   }
 }
 
+// ფაილები, რომლებიც დავალებას ან ჩეკლისტს ეკუთვნის, საერთო საცავში არ ჩანს: მათ ნახვა/შეცვლა/წაშლა მხოლოდ საკუთარი
+// მისამართით (/api/tasks/:id/photos/:mid, /api/checklists/items/:id/photos/:mid) და იქაური უფლებებით შეიძლება.
+// ახალი „მფლობელი“ ცხრილი (მაგ. ჩატი) აქ უნდა დაემატოს.
+export const LINK_TABLES = ['task_media', 'checklist_media'];
+export const galleryOnly = (col = 'm.id') => LINK_TABLES.map(t => `${col} NOT IN (SELECT media_id FROM ${t})`).join(' AND ');
+
+// საცავის (გალერეის) ფაილი; სხვა რამეზე მიბმული ფაილისთვის — 404, თითქოს არ არსებობს
+export async function getGalleryRow(db, id) {
+  const row = await db.prepare(`SELECT ${COLS} FROM ${FROM} WHERE m.id = ? AND ${galleryOnly()}`).bind(id).first();
+  if (!row) throw new HttpError(404, 'ფაილი ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
+  return row;
+}
+
 export async function getRow(db, id) {
   const row = await db.prepare(`SELECT ${COLS} FROM ${FROM} WHERE m.id = ?`).bind(id).first();
   if (!row) throw new HttpError(404, 'ფაილი ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');

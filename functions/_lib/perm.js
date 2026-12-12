@@ -98,6 +98,11 @@ const RULES = [
   ['POST', /^\/api\/users$/, OWNER],
   ['PUT', /^\/api\/users\/[^/]+$/, OWNER],
   ['DELETE', /^\/api\/users\/[^/]+$/, OWNER],
+
+  // სარეზერვო ასლები — მხოლოდ მფლობელი (ასლში მთელი ბაზაა)
+  ['GET', /^\/api\/backups$/, OWNER],
+  ['POST', /^\/api\/backups$/, OWNER],
+  ['GET', /^\/api\/backups\/file$/, OWNER],
 ];
 
 // → 'any' | 'own' | null (forbidden). HEAD is treated as GET.

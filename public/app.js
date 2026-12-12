@@ -1661,6 +1661,7 @@ async function loadStaff() {
   renderStaff(true);
 }
 function renderStaff(fromLoad) {
+  if (!fromLoad) loadBackups();
   const box = $('#staff-list');
   if (!STAFF.users) { box.innerHTML = empty('⏳', 'იტვირთება…'); if (!fromLoad) loadStaff(); return; }
   if (!fromLoad && !STAFF.loading) loadStaff(); // ყოველ გახსნაზე ფონური განახლება
@@ -1682,6 +1683,40 @@ function renderStaff(fromLoad) {
       </div>
     </article>`).join('') || empty('👥', 'თანამშრომლები ჯერ არ არის.');
 }
+/* ---------- სარეზერვო ასლები (მხოლოდ მფლობელი; „თანამშრომლების“ გვერდის ბოლოს) ---------- */
+const BK = { data: null, loading: false };
+const BK_KIND = { daily: 'დღიური', monthly: 'თვიური', manual: 'ხელით შექმნილი' };
+async function loadBackups() {
+  if (BK.loading) return;
+  BK.loading = true;
+  try { BK.data = await apiRaw('backups', 'GET'); }
+  catch (e) { BK.data ||= { status: null, items: [] }; toast(e.message); }
+  BK.loading = false;
+  renderBackups();
+}
+function renderBackups() {
+  const box = $('#backup-box');
+  if (!BK.data) { box.innerHTML = '<p class="muted-card">იტვირთება…</p>'; return; }
+  const s = BK.data.status, items = BK.data.items;
+  const head = !s ? '<p class="bk-st">ასლი ჯერ არ შექმნილა. პირველი დღეს გაკეთდება.</p>'
+    : s.ok ? `<p class="bk-st ok">ბოლო ასლი: ${esc(fmtWhen(s.at))} · ${esc(String(s.rows))} ჩანაწერი · ${esc(fmtSize(s.size))}</p>`
+    : `<p class="bk-st err">ბოლო ასლი ვერ შეიქმნა (${esc(fmtWhen(s.at))}): ${esc(s.error || '')}</p>`;
+  box.innerHTML = `<article class="card bk">${head}
+    ${items.length ? `<ul class="bk-list">${items.slice(0, 8).map(i => `<li>
+      <span class="bk-n">${esc(BK_KIND[i.kind] || i.kind)}<small>${esc(fmtWhen(i.at))} · ${esc(fmtSize(i.size))}</small></span>
+      <a class="btn ghost sm" href="/api/backups/file?key=${encodeURIComponent(i.key)}" download><svg class="ic"><use href="#i-download"/></svg>ჩამოტვირთვა</a></li>`).join('')}</ul>
+      ${items.length > 8 ? `<p class="bk-more">კიდევ ${items.length - 8} ძველი ასლი ინახება.</p>` : ''}` : ''}
+    <div class="card-a"><button class="btn ghost sm" id="btn-backup-now">ასლის ახლავე შექმნა</button></div></article>`;
+}
+$('#backup-box').addEventListener('click', async e => {
+  const btn = e.target.closest('#btn-backup-now');
+  if (!btn || btn.disabled) return;
+  btn.disabled = true; btn.textContent = 'იქმნება…';
+  try { BK.data = await api('backups', { method: 'POST' }); toast('ასლი შეიქმნა.'); }
+  catch (err) { toast(err.message); loadBackups(); }
+  renderBackups();
+});
+
 const staffById = id => STAFF.users?.find(u => sameId(u.id, id));
 const upsertStaff = u => { const i = STAFF.users.findIndex(x => x.id === u.id); if (i >= 0) STAFF.users[i] = u; else STAFF.users.push(u); };
 const roleHint = () => { $('#u-role-hint').textContent = ROLE_HINT[$('#u-role').value] || ''; };
