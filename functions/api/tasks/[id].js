@@ -1,6 +1,7 @@
 import { handler, json, readJson, parseId, TASK_SELECT, HttpError, forbidden } from '../../_lib/db.js';
 import { parseTask, resolveTaskAssignee, checkOrderLink, isMgr, canChangeTask, canEditTask, getTaskRow, loadTask, dropPhotos, shopMatches } from '../../_lib/tasks.js';
 import { taskOut } from '../../_lib/db.js';
+import { taskEvents, taskNotifDeleteStmt } from '../../_lib/notify.js';
 
 const iso = v => v ? String(v).replace(' ', 'T') + 'Z' : null;
 
@@ -38,6 +39,7 @@ export const onRequestPut = handler(async ({ params, request, env, data }) => {
   };
   await db.prepare(`UPDATE tasks SET title = ?, description = ?, assignee_id = ?, shop = ?, due_at = ?, priority = ?, photo_required = ?, order_id = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?`)
     .bind(n.title, n.description, n.assigneeId ?? null, n.shop ?? null, n.dueAt ?? null, n.priority, n.photoRequired, n.orderId ?? null, user.id, id).run();
+  await taskEvents(db, user, { assigneeId: cur.assignee_id, status: cur.status }, { id, title: n.title, assigneeId: n.assigneeId ?? null, status: cur.status, createdBy: cur.created_by });
   return json({ task: await loadTask(db, id) });
 });
 
@@ -73,6 +75,7 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
     if (!still) throw new HttpError(404, 'დავალება ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
     throw new HttpError(409, 'ამ დავალებას ფოტო სჭირდება. ჯერ ატვირთეთ ფოტო, შემდეგ მონიშნეთ შესრულებულად.');
   }
+  await taskEvents(db, user, { assigneeId: cur.assignee_id, status: cur.status }, { id, title: cur.title, assigneeId: assigneeId ?? null, status, createdBy: cur.created_by });
   return json({ task: await loadTask(db, id) });
 });
 
@@ -83,7 +86,7 @@ export const onRequestDelete = handler(async ({ params, env, data }) => {
   if (!cur) throw new HttpError(404, 'დავალება ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
   if (data.scope === 'own' && cur.created_by !== user.id) throw forbidden('სხვის მიერ შექმნილი დავალების წაშლა მხოლოდ მენეჯერს ან მფლობელს შეუძლია.');
   await dropPhotos(env, db, 'task_id = ?', [id]);
-  const del = await db.prepare('DELETE FROM tasks WHERE id = ?').bind(id).run();
+  const [, del] = await db.batch([taskNotifDeleteStmt(db, id), db.prepare('DELETE FROM tasks WHERE id = ?').bind(id)]);
   if (!del.meta.changes) throw new HttpError(404, 'დავალება ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
   return json({ ok: true });
 });

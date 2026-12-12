@@ -1,15 +1,20 @@
 import { handler, json, readJson, parseId, loadOrders, validateOrder, isUniqueNumberError, duplicateNumber, requireDeleteRight, HttpError, forbidden, forRole } from '../../_lib/db.js';
 import { chatCleanupForOrder } from '../../_lib/chat.js';
+import { orderEvents, orderNotifDeleteStmt } from '../../_lib/notify.js';
 import { parseExtras, checkOrderRights, checkCourierChange, resolveAssignee, diffOrder, historyStmts, COURIER_FROM, parseDetails, checkWindow, detailSet } from '../../_lib/orders.js';
 
 const notFound = () => new HttpError(404, 'შეკვეთა ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
-const CUR = `SELECT o.id, o.status, o.assignee_id, au.name AS assignee_name, o.due_at, o.shop, o.due_end, o.paid FROM orders o LEFT JOIN users au ON au.id = o.assignee_id WHERE o.id = ?`;
+const CUR = `SELECT o.id, o.status, o.assignee_id, au.name AS assignee_name, o.due_at, o.shop, o.due_end, o.paid, o.number, o.created_by, o.delivery, o.address FROM orders o LEFT JOIN users au ON au.id = o.assignee_id WHERE o.id = ?`;
 const nextOf = (cur, x) => ({
   status: x.status ?? cur.status,
   assigneeId: x.assigneeId !== undefined ? x.assigneeId : cur.assignee_id,
   dueAt: x.dueAt !== undefined ? x.dueAt : cur.due_at,
   shop: x.shop !== undefined ? x.shop : cur.shop,
 });
+// შეტყობინებებისთვის: ძველი და ახალი მდგომარეობა
+const prevOf = cur => ({ status: cur.status, assigneeId: cur.assignee_id });
+const evNext = (id, cur, next, d, number) => ({ id, number: number ?? cur.number, status: next.status, assigneeId: next.assigneeId ?? null, shop: next.shop ?? null,
+  delivery: d.delivery !== undefined ? d.delivery : cur.delivery, address: d.address !== undefined ? d.address : cur.address, createdBy: cur.created_by });
 // მიტანის დრო შეიცვალა, ფანჯრის დასასრული კი არ გამოუგზავნიათ → ძველი დასასრული აღარ ერგება, ვასუფთავებთ
 function settleWindow(cur, next, d) {
   if (d.dueEnd === undefined && (next.dueAt ?? null) !== (cur.due_at ?? null) && cur.due_end != null) d.dueEnd = null;
@@ -50,6 +55,7 @@ export const onRequestPut = handler(async ({ params, request, env, data }) => {
     throw e;
   }
   if (!res[0].meta.changes) throw notFound();
+  await orderEvents(db, user, prevOf(cur), evNext(id, cur, next, d, o.number));
   const [order] = await loadOrders(db, 'WHERE o.id = ?', [id], user.role);
   if (!order) throw notFound();
   return json({ order });
@@ -79,6 +85,7 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
         .bind(next.status, next.assigneeId ?? null, next.dueAt ?? null, next.shop ?? null, ...ds.binds, user.id, id),
       ...historyStmts(db, id, user.id, changes),
     ]);
+    await orderEvents(db, user, prevOf(cur), evNext(id, cur, next, d));
   }
   // კურიერი შეკვეთას „ჩაბარებულზე“ გადაიყვანს და მერე მის სიაში აღარ ჩანს — პასუხი მაინც უნდა დაბრუნდეს
   const [order] = await loadOrders(db, 'WHERE o.id = ?', [id]);
@@ -99,6 +106,7 @@ export const onRequestDelete = handler(async ctx => {
     db.prepare('DELETE FROM order_items WHERE order_id = ?').bind(id),
     db.prepare('DELETE FROM orders WHERE id = ?').bind(id),
     ...chatStmts,
+    orderNotifDeleteStmt(db, id),
   ]);
   if (!del.meta.changes) throw notFound();
   return json({ ok: true });

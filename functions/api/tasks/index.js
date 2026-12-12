@@ -1,4 +1,5 @@
 import { handler, json, readJson, TASK_SELECT, TASK_RECENT, taskOut, HttpError, forbidden } from '../../_lib/db.js';
+import { taskEvents } from '../../_lib/notify.js';
 import { parseTask, cleanTitle, resolveTaskAssignee, checkOrderLink, isMgr, loadTask } from '../../_lib/tasks.js';
 
 // GET /api/tasks[?all=1] — ღია + ბოლო 30 დღის შესრულებული (all=1 — ყველა). ყველა თანამშრომელი ხედავს ყველა დავალებას; შეცვლის უფლებები PATCH/PUT/DELETE-შია.
@@ -23,5 +24,6 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
   const shop = x.shop !== undefined ? x.shop : (!isMgr(user) && user.shop !== 'both' ? user.shop : null);
   const row = await db.prepare(`INSERT INTO tasks (title, description, assignee_id, shop, due_at, priority, status, photo_required, order_id, created_by) VALUES (?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?) RETURNING id`)
     .bind(title, x.description ?? '', asg?.id ?? null, shop ?? null, x.dueAt ?? null, x.priority ?? 'normal', x.photoRequired ?? 0, x.orderId ?? null, user.id).first();
+  await taskEvents(db, user, null, { id: row.id, title, assigneeId: asg?.id ?? null, status: 'todo', createdBy: user.id });
   return json({ task: await loadTask(db, row.id) }, 201);
 });
