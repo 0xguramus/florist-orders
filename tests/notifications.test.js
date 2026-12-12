@@ -99,3 +99,13 @@ test('mark read: only my own, by ids or all', async () => {
   assert.equal((await t.call(florist, 'POST', '/api/notifications/read', { body: {} })).status, 400);
   assert.equal((await t.call(null, 'GET', '/api/notifications')).status, 401);
 });
+
+test('editing an order (PUT) notifies once', async () => {
+  const { t, owner, florist, fid } = await setup();
+  const o = (await t.call(florist, 'POST', '/api/orders', { body: order(fid, { number: 901 }) })).body.order;
+  const r = await t.call(owner, 'PUT', `/api/orders/${o.id}`, { body: order(fid, { number: 901, status: 'assembling', assigneeId: florist.id }) });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const n = (await mine(t, florist)).items;
+  assert.equal(n.length, 1);           // მინიჭება; სტატუსის შეტყობინება იმავე ადამიანს აღარ მიდის
+  assert.equal(n[0].kind, 'order_assigned');
+});
