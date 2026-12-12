@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=23">
-<script src="/app.js?v=23" defer></script>
-<script src="/install.js?v=23" defer></script>
+<link rel="stylesheet" href="/style.css?v=24">
+<script src="/app.js?v=24" defer></script>
+<script src="/install.js?v=24" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -55,6 +55,9 @@
   <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H8l1.3-2h5.4L16 6h1.5A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.4"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-7.5L7 21v-3.5H5A1.5 1.5 0 0 1 3.5 16V7A1.5 1.5 0 0 1 5 5.5z"/><path d="M8 10h8M8 13.5h5"/></symbol>
   <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6"/><path d="M15.6 12v1.4a2.6 2.6 0 0 0 5.2 0V12a8.8 8.8 0 1 0-3.5 7"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M6.6 3.8l2.6-.3 1.6 4-2 1.4a11 11 0 0 0 6.3 6.3l1.4-2 4 1.6-.3 2.6A2.2 2.2 0 0 1 18 19.5 15.5 15.5 0 0 1 4.5 6a2.2 2.2 0 0 1 2.1-2.2z"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="11" rx="2"/><path d="M3.5 9h17M12 9v11M12 9c-1.5-3.5-5-4.5-5-2s3 2 5 2zm0 0c1.5-3.5 5-4.5 5-2s-3 2-5 2z"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-7-6 15-2.6-6.2z"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.6-3.6 3.4-5.6 7-5.6s6.4 2 7 5.6"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.5-3.3 3-5 6-5s5.5 1.7 6 5"/><path d="M15.6 5.6a3.2 3.2 0 0 1 0 5.8M17.5 14.7c2 .5 3.2 2 3.5 4.8"/></symbol>
@@ -146,11 +149,38 @@
             <select id="f-shop"><option value="">მითითებული არ არის</option><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
           </label>
         </div>
-        <label>მიტანის ან მზადების დრო <span class="opt">არასავალდებულო</span>
-          <input id="f-due" type="datetime-local">
-        </label>
+        <div class="grid2 due-row">
+          <label>მიტანის ან მზადების დრო <span class="opt">არასავალდებულო</span>
+            <input id="f-due" type="datetime-local">
+          </label>
+          <label>ფანჯრის დასასრული <span class="opt">მაგ., 12:00-მდე</span>
+            <input id="f-due-end" type="time">
+          </label>
+        </div>
         <label class="last">შემსრულებელი <span class="opt">არასავალდებულო</span>
           <select id="f-assignee"></select>
+        </label>
+      </div>
+
+      <div class="card" id="card-client">
+        <div class="rows-head"><span class="sec-title">მომხმარებელი და მიტანა</span></div>
+        <div class="seg seg-sm" id="f-delivery" role="radiogroup" aria-label="მიტანის სახე">
+          <button type="button" data-dv="delivery" role="radio" aria-checked="false">მიტანა</button>
+          <button type="button" data-dv="pickup" role="radio" aria-checked="false">თვითგატანა</button>
+          <button type="button" data-dv="" role="radio" aria-checked="true">არ ვიცი</button>
+        </div>
+        <div class="grid2">
+          <label>შემკვეთი <span class="opt">სახელი</span><input id="f-cname" type="text" maxlength="80" autocomplete="off"></label>
+          <label>შემკვეთის ტელეფონი<input id="f-cphone" type="tel" inputmode="tel" maxlength="40" autocomplete="off"></label>
+        </div>
+        <div class="grid2 for-delivery">
+          <label>მიმღები <span class="opt">თუ სხვაა</span><input id="f-rname" type="text" maxlength="80" autocomplete="off"></label>
+          <label>მიმღების ტელეფონი<input id="f-rphone" type="tel" inputmode="tel" maxlength="40" autocomplete="off"></label>
+        </div>
+        <label class="for-delivery">მისამართი<textarea id="f-address" rows="2" maxlength="300" placeholder="ქუჩა, ნომერი, სადარბაზო, სართული, ბინა"></textarea></label>
+        <label>ბარათის ტექსტი <span class="opt">არასავალდებულო</span><textarea id="f-card" rows="2" maxlength="500" placeholder="რა ეწეროს თაიგულის ბარათზე"></textarea></label>
+        <label class="last">გადახდა
+          <select id="f-paid"><option value="">უცნობია</option><option value="yes">გადახდილია</option><option value="no">გადასახდელია</option></select>
         </label>
       </div>
 
@@ -174,14 +204,13 @@
     <div class="list-tools">
       <div class="search">
         <svg class="ic"><use href="#i-search"/></svg>
-        <input id="search" type="search" inputmode="numeric" placeholder="ძებნა ნომრით">
+        <input id="search" type="search" placeholder="ძებნა: ნომერი, სახელი, ტელეფონი, მისამართი">
       </div>
       <button class="btn ghost" id="btn-csv"><svg class="ic"><use href="#i-download"/></svg>CSV</button>
     </div>
     <div id="orders"></div>
   </section>
 
-  <!-- დაფა -->
   <!-- გუნდის ჩატი: არხების სია და ერთი საუბარი -->
   <section id="view-chat" class="view">
     <div id="chat-home">
@@ -210,6 +239,7 @@
     </div>
   </section>
 
+  <!-- დაფა -->
   <section id="view-tasks" class="view">
     <h2>დავალებები</h2>
     <p class="sh-today" id="sh-today-tasks" hidden></p>

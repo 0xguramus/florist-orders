@@ -829,3 +829,27 @@ body.in-thread main{padding-bottom:calc(var(--safe-b) + 8px)}
 .mpop button.on,.mpop button:hover{background:var(--ac-2)}
 .mpop .av{width:24px;height:24px;font-size:12px}
 #od-chat{margin-bottom:8px}
+
+/* ---------- შეკვეთის სრული ბარათი (v12) ---------- */
+.seg.seg-sm{margin:0 0 12px;box-shadow:none;background:var(--field)}
+.seg.seg-sm button{padding:8px;font-size:13.5px}
+.due-row input[type=time]{width:100%}
+.dl-line{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;color:var(--mu);margin:6px 0 0}
+.dl{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.dl .ic{width:14px;height:14px;flex:none}
+.dl.warn{color:var(--warn-tx)}
+.unpaid{background:var(--red-2);color:var(--red);font-weight:600;font-size:12px;padding:2px 8px;border-radius:999px}
+.odd{display:flex;flex-direction:column;gap:10px;background:var(--field);border-radius:var(--r-sm);padding:12px}
+.odd-row{display:flex;gap:10px;align-items:flex-start}
+.odd-row>.ic{width:18px;height:18px;color:var(--ac);flex:none;margin-top:2px}
+.odd-row small{display:block;color:var(--mu);font-size:12px}
+.odd-row a{color:var(--ac);font-weight:500;word-break:break-word}
+.odd-row .mu{color:var(--mu)}
+.tel{display:inline-flex;align-items:center;gap:4px;margin-left:4px;text-decoration:none}
+.tel .ic{width:14px;height:14px}
+.od-cardtx{margin:0;white-space:pre-wrap;font-style:italic}
+.od-paid{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 4px;flex-wrap:wrap}
+.paid-b{font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--field);color:var(--mu)}
+.paid-b.yes{background:var(--ac-2);color:var(--ac)}
+.paid-b.no{background:var(--red-2);color:var(--red)}
+.td-row .dl-line{margin-top:4px}
