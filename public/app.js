@@ -157,7 +157,7 @@ function maybeSync(maxAge = 30000) {
 }
 function renderCurrent() {
   const v = document.body.dataset.view;
-  if (v === 'today') renderToday(); else if (v === 'chat') renderChat(); else if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'dash') loadDash();
+  if (v === 'today') renderToday(); else if (v === 'chat') renderChat(); else if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'calendar') renderCalendar(); else if (v === 'dash') loadDash();
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
@@ -214,7 +214,7 @@ const woRange = makeRange($('#range-writeoffs'), { initial: 'all', withAll: true
 const summaryRange = makeRange($('#range-summary'), { initial: 'today', onChange: () => renderSummary() });
 
 /* ---------- ნავიგაცია ---------- */
-const MORE_VIEWS = ['dash', 'writeoff', 'summary', 'media', 'shifts'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
+const MORE_VIEWS = ['dash', 'writeoff', 'summary', 'media', 'shifts', 'calendar'];   // „მეტი“ ჩანართში ჩაწყობილი განყოფილებები
 const ORDER_VIEWS = ['board', 'orders'];                                  // „შეკვეთები“ ჩანართი: დაფა ან სია (ახალი შეკვეთის ფორმით)
 // ბოლოს არჩეული ხედი (დაფა/სია) ახსოვს; კურიერს მხოლოდ დაფა აქვს
 const ordersPref = () => { if (isRole('courier')) return 'board'; try { return localStorage.getItem('ft:ov') === 'orders' ? 'orders' : 'board'; } catch { return 'board'; } };
@@ -3007,6 +3007,102 @@ setInterval(() => {
   if (Date.now() - CHAT.listAt > (onList ? 10000 : 30000)) loadChatList();
 }, 5000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && booted) { loadChatList(); pollThread(); } });
+
+// ===== კალენდარი =====
+// თვის ბადე (ორშაბათიდან): შეკვეთები (მიტანის დღით, თუ არ არის — შეკვეთის თარიღით), ვადიანი დავალებები და ცვლები.
+// შეკვეთები და დავალებები უკვე ჩატვირთულია; ცვლებს ბადის პერიოდზე ერთხელ ვითხოვთ (თვეზე).
+const CAL = { month: null, sel: null, who: 'all', shifts: {}, loading: null };
+const WD_SHORT = ['ორ', 'სა', 'ოთ', 'ხუ', 'პა', 'შა', 'კვ'];
+const calDayOfOrder = o => o.dueAt ? toDateInput(new Date(o.dueAt)) : dayOf(o.date);
+const calMonthKey = d => d.slice(0, 7);
+function calRange(monthKey) {
+  const [y, m] = monthKey.split('-').map(Number);
+  const first = new Date(y, m - 1, 1), start = new Date(first);
+  start.setDate(1 - ((first.getDay() + 6) % 7));            // ორშაბათი
+  const days = [];
+  for (let i = 0; i < 42; i++) { const d = new Date(start); d.setDate(start.getDate() + i); days.push(toDateInput(d)); }
+  return days;
+}
+function calItems(day) {
+  const mine = CAL.who === 'mine';
+  const orders = db.orders.filter(o => o.status !== 'cancelled' && calDayOfOrder(o) === day && (!mine || o.assigneeId === ME.id || o.cb === ME.id))
+    .sort((a, b) => (a.dueAt || '9').localeCompare(b.dueAt || '9') || (a.number || 0) - (b.number || 0));
+  const tasks = db.tasks.filter(t => t.dueAt && toDateInput(new Date(t.dueAt)) === day && (!mine || t.assigneeId === ME.id))
+    .sort((a, b) => (a.status === 'done') - (b.status === 'done') || a.dueAt.localeCompare(b.dueAt));
+  const shifts = (CAL.shifts[calMonthKey(CAL.month)] || []).filter(x => x.date === day && (!mine || x.userId === ME.id))
+    .sort((a, b) => a.start.localeCompare(b.start));
+  return { orders, tasks, shifts };
+}
+async function loadCalShifts(force = false) {
+  const key = calMonthKey(CAL.month);
+  if (!force && CAL.shifts[key]) return;
+  if (CAL.loading === key) return;
+  CAL.loading = key;
+  const days = calRange(key);
+  try {
+    const d = await api(`shifts?from=${days[0]}&to=${days[days.length - 1]}`);
+    CAL.shifts[key] = d.shifts;
+    if (document.body.dataset.view === 'calendar' && calMonthKey(CAL.month) === key) renderCalendar();
+  } catch (e) { if (e.status !== 401) toast(e.message); }
+  finally { if (CAL.loading === key) CAL.loading = null; }
+}
+function renderCalendar() {
+  const today = toDateInput(new Date());
+  if (!CAL.month) CAL.month = today.slice(0, 7) + '-01';
+  if (!CAL.sel) CAL.sel = today;
+  const key = calMonthKey(CAL.month), [y, m] = key.split('-').map(Number);
+  $('#cal-label').textContent = `${MONTHS[m - 1]} ${y}`;
+  $('#cal-this').hidden = key === today.slice(0, 7) && CAL.sel === today;
+  $$('#cal-who [data-who]').forEach(b => { const on = b.dataset.who === CAL.who; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); });
+  const cells = calRange(key).map(day => {
+    const it = calItems(day), d = Number(day.slice(8));
+    const out = day.slice(0, 7) !== key, late = it.orders.some(isLate) || it.tasks.some(t => t.status !== 'done' && isLate(t));
+    const n = it.orders.length;
+    const label = [`${d} ${MONTHS[Number(day.slice(5, 7)) - 1]}`, n ? `${n} შეკვეთა` : '', it.tasks.length ? `${it.tasks.length} დავალება` : '', it.shifts.length ? `${it.shifts.length} ცვლა` : ''].filter(Boolean).join(', ');
+    return `<button type="button" role="gridcell" class="cal-c${out ? ' out' : ''}${day === today ? ' today' : ''}${day === CAL.sel ? ' sel' : ''}${late ? ' late' : ''}" data-day="${day}" aria-label="${esc(label)}" aria-selected="${day === CAL.sel}">
+      <span class="cal-n">${d}</span>
+      <span class="cal-dots">${n ? `<b class="cal-o">${n > 9 ? '9+' : n}</b>` : ''}${it.tasks.length ? '<i class="dot t"></i>' : ''}${it.shifts.length ? '<i class="dot s"></i>' : ''}</span>
+    </button>`;
+  }).join('');
+  $('#cal-grid').innerHTML = WD_SHORT.map(w => `<span class="cal-wd" aria-hidden="true">${w}</span>`).join('') + cells;
+  renderCalDay();
+  loadCalShifts();
+}
+function renderCalDay() {
+  const day = CAL.sel, it = calItems(day), dt = dayDate(day);
+  const shiftsKnown = !!CAL.shifts[calMonthKey(CAL.month)];
+  const parts = [`<div class="cal-dh"><h3>${WEEKDAY_KA[dt.getDay()]}, ${dt.getDate()} ${MONTHS[dt.getMonth()]}</h3>${can.write ? `<button type="button" class="btn ghost sm" id="cal-new">+ შეკვეთა ამ დღეს</button>` : ''}</div>`];
+  parts.push(`<section class="td-sec"><div class="td-h"><h3>შეკვეთები</h3><span class="cnt">${it.orders.length}</span></div>
+    ${it.orders.map(tdOrder).join('') || '<p class="muted-card">ამ დღეს შეკვეთა არ არის.</p>'}</section>`);
+  if (it.tasks.length) parts.push(`<section class="td-sec"><div class="td-h"><h3>დავალებები</h3><span class="cnt">${it.tasks.length}</span></div><div class="tlist">${it.tasks.map(tCard).join('')}</div></section>`);
+  if (it.shifts.length || !shiftsKnown) parts.push(`<section class="td-sec"><div class="td-h"><h3>ცვლები</h3>${it.shifts.length ? `<span class="cnt">${it.shifts.length}</span>` : ''}</div>
+    ${it.shifts.length ? `<div class="cal-shifts">${it.shifts.map(x => `<div class="cal-sh"><b>${esc(x.name)}</b><span>${esc(x.start)}–${esc(x.end)}</span><span class="shop-b">${esc(SHOP_SHORT[x.shop] || '')}</span></div>`).join('')}</div>` : '<p class="meta">იტვირთება…</p>'}</section>`);
+  $('#cal-day').innerHTML = parts.join('');
+}
+(() => {
+  const go = delta => { const d = dayDate(CAL.month); d.setMonth(d.getMonth() + delta, 1); CAL.month = toDateInput(d); renderCalendar(); };
+  $('#cal-prev').onclick = () => go(-1);
+  $('#cal-next').onclick = () => go(1);
+  $('#cal-this').onclick = () => { const t = toDateInput(new Date()); CAL.month = t.slice(0, 7) + '-01'; CAL.sel = t; renderCalendar(); };
+  $('#cal-back').onclick = () => show('today');
+  $('#cal-who').addEventListener('click', e => { const b = e.target.closest('[data-who]'); if (!b) return; CAL.who = b.dataset.who; renderCalendar(); });
+  $('#cal-grid').addEventListener('click', e => {
+    const c = e.target.closest('[data-day]'); if (!c) return;
+    CAL.sel = c.dataset.day;
+    if (CAL.sel.slice(0, 7) !== calMonthKey(CAL.month)) CAL.month = CAL.sel.slice(0, 7) + '-01';
+    renderCalendar();
+    $('#cal-day').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('#cal-day').addEventListener('click', e => {
+    if (e.target.closest('#cal-new')) { const day = CAL.sel; show('orders'); resetForm(); $('#f-date').value = day; $('#f-number')?.focus({ preventScroll: true }); return; }
+    const mv = e.target.closest('[data-move]'), tk = e.target.closest('[data-take]');
+    if (mv) { setOrder(mv.dataset.move, { status: mv.dataset.to }); return; }
+    if (tk) { setOrder(tk.dataset.take, { assigneeId: ME.id }); return; }
+    const dn = e.target.closest('[data-done]'); if (dn) { toggleDone(dn.dataset.done); return; }
+    const row = e.target.closest('[data-oid]'); if (row) { openOrder(row.dataset.oid); return; }
+    const tc = e.target.closest('.tcard'); if (tc) openTask(tc.dataset.id);
+  });
+})();
 
 // ===== შეტყობინებები (ზარი სათაურში) =====
 // სერვერი ქმნის: შემსრულებლად დანიშვნა, ჩატში მოხსენიება, კომენტარი დავალებაზე, შეკვეთის სტატუსი, მისატანი შეკვეთა (კურიერს).
