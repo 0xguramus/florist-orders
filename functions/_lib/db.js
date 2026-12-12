@@ -54,6 +54,14 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_shifts_date ON shifts(date, shop)`,
   `CREATE INDEX IF NOT EXISTS idx_shifts_user ON shifts(user_id, date)`,
   `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, login TEXT NOT NULL UNIQUE, pw_hash TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner','manager','florist','courier')), shop TEXT NOT NULL DEFAULT 'both' CHECK (shop IN ('mono','friends','both')), active INTEGER NOT NULL DEFAULT 1, session_ver INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  // v11: გუნდის ჩატი. channel: 'all' | 'mono' | 'friends' | 'order:<id>'. წაშლა რბილია (deleted_at), რომ საუბრის რიგი არ დაირღვეს.
+  `CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, user_id INTEGER REFERENCES users(id), body TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), edited_at TEXT, deleted_at TEXT)`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_ch ON chat_messages(channel, id)`,
+  `CREATE TABLE IF NOT EXISTS chat_media (id INTEGER PRIMARY KEY AUTOINCREMENT, message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE, media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE)`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_media_msg ON chat_media(message_id)`,
+  `CREATE TABLE IF NOT EXISTS chat_mentions (message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY (message_id, user_id))`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_mentions_user ON chat_mentions(user_id, message_id)`,
+  `CREATE TABLE IF NOT EXISTS chat_reads (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, channel TEXT NOT NULL, last_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, channel))`,
 ];
 
 // v6: ავტორის მიბმა (nullable: ძველი ჩანაწერები NULL-ად რჩება). ALTER ADD COLUMN განმეორებადი არ არის, ამიტომ სვეტის არსებობას ვამოწმებთ.
@@ -112,7 +120,7 @@ async function seedShiftPresets(db) {
 }
 
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '10';
+export const SCHEMA_VERSION = '11';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {

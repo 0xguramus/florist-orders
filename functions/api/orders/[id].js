@@ -1,4 +1,5 @@
 import { handler, json, readJson, parseId, loadOrders, validateOrder, isUniqueNumberError, duplicateNumber, requireDeleteRight, HttpError } from '../../_lib/db.js';
+import { chatCleanupForOrder } from '../../_lib/chat.js';
 import { parseExtras, checkOrderRights, checkCourierChange, resolveAssignee, diffOrder, historyStmts, COURIER_FROM } from '../../_lib/orders.js';
 
 const notFound = () => new HttpError(404, 'შეკვეთა ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
@@ -79,10 +80,12 @@ export const onRequestDelete = handler(async ctx => {
   const row = await db.prepare('SELECT created_by FROM orders WHERE id = ?').bind(id).first();
   if (!row) throw notFound();
   requireDeleteRight(ctx, row.created_by);
+  const chatStmts = await chatCleanupForOrder(env, db, id);   // შეკვეთის საუბარი და მისი ფოტოები
   const [, , del] = await db.batch([
     db.prepare('DELETE FROM order_history WHERE order_id = ?').bind(id),
     db.prepare('DELETE FROM order_items WHERE order_id = ?').bind(id),
     db.prepare('DELETE FROM orders WHERE id = ?').bind(id),
+    ...chatStmts,
   ]);
   if (!del.meta.changes) throw notFound();
   return json({ ok: true });
