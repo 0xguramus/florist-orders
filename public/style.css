@@ -731,3 +731,36 @@ textarea::placeholder{color:var(--mu);opacity:.7}
 .dash-st .who{display:flex;align-items:center;gap:8px}
 .dash-st .who b{display:block;font-size:14px;font-weight:600}
 .dash-st .who small{display:block;font-size:12px;font-weight:400;color:var(--mu)}
+
+/* ---- „დღეს“ ეკრანი და შეკვეთების ხედის გადამრთველი (ნაწილი 1) ---- */
+.seg{display:flex;gap:4px;margin:4px 0 14px;background:var(--card);padding:4px;border-radius:14px;box-shadow:var(--sh)}
+.seg button{flex:1;font:inherit;font-size:14px;font-weight:600;border:0;background:transparent;border-radius:11px;padding:10px;color:var(--mu);transition:background-color .2s,color .2s}
+.seg button.active{background:var(--ac);color:var(--ac-tx)}
+.td-hello h2{margin-bottom:2px}
+.td-hello .lead{margin:0 2px 12px}
+.td-quick{display:flex;gap:8px;margin-bottom:14px}
+.td-quick .btn{flex:1}
+.td-alert{margin:0 0 12px;padding:12px 14px;border-radius:var(--r);background:var(--red-2);color:var(--red);font-weight:600;font-size:14px}
+.td-sec{margin-bottom:18px}
+.td-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px}
+.td-h h3{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em}
+.td-h .cnt{font-size:12px;font-weight:700;color:var(--mu);background:var(--field);border-radius:999px;padding:2px 9px}
+.td-shop .td-h{margin:0 0 10px}
+.td-shop .dash-kpis{grid-template-columns:repeat(4,1fr);margin-bottom:0}
+.td-shop .dash-kpi{padding:10px}
+.td-shop .dash-kpi b{font-size:20px}
+.td-shop .dash-kpi span{font-size:11px;line-height:1.25}
+.td-shop .dash-kpi.bad b{color:var(--red)}
+.td-shop .dash-kpi.warn b{color:var(--warn-tx)}
+.td-shop .dash-cmp{margin:10px 0 0}
+.td-row{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:16px;padding:12px 14px;margin-bottom:8px;box-shadow:var(--sh);cursor:pointer;border-left:4px solid var(--ac-3)}
+.td-row.late{border-left-color:var(--red)}
+.td-main{flex:1;min-width:0}
+.td-t{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.td-t b{font-size:16px;font-weight:700;margin-right:2px}
+.td-s{margin-top:5px;font-size:13px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.td-s b{color:var(--tx);font-weight:600}
+.td-row .btn{flex:none}
+.td-more{margin:2px 0 0 6px}
+.td-sec .tlist .tcard{margin-bottom:8px}
+@media(max-width:380px){.td-shop .dash-kpis{grid-template-columns:1fr 1fr}}

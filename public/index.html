@@ -21,12 +21,13 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=21">
-<script src="/app.js?v=21" defer></script>
-<script src="/install.js?v=21" defer></script>
+<link rel="stylesheet" href="/style.css?v=22">
+<script src="/app.js?v=22" defer></script>
+<script src="/install.js?v=22" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.2L12 4.5l8 6.7V19a1.5 1.5 0 0 1-1.5 1.5H15v-5.5H9v5.5H5.5A1.5 1.5 0 0 1 4 19z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
@@ -76,6 +77,17 @@
 
 <main>
   <!-- შეკვეთები: ფორმა + ისტორია -->
+  <!-- დღეს: ყველას პირადი მთავარი ეკრანი -->
+  <section id="view-today" class="view active">
+    <div class="td-hello"><h2 id="td-hi">დღეს</h2><p class="lead" id="td-date"></p></div>
+    <div class="td-quick">
+      <button type="button" class="btn ghost sm" data-qa="order"><svg class="ic"><use href="#i-plus"/></svg>შეკვეთა</button>
+      <button type="button" class="btn ghost sm" data-qa="task"><svg class="ic"><use href="#i-plus"/></svg>დავალება</button>
+    </div>
+    <p class="sh-today" id="sh-today-today" hidden></p>
+    <div id="today"></div>
+  </section>
+
   <section id="view-dash" class="view">
     <h2>დღის მიმოხილვა</h2>
     <div class="sh-nav">
@@ -91,7 +103,8 @@
     <div id="dash"></div>
   </section>
 
-  <section id="view-orders" class="view active">
+  <section id="view-orders" class="view">
+    <div class="seg" role="tablist" aria-label="შეკვეთების ხედი"><button type="button" role="tab" data-ov="board">დაფა</button><button type="button" role="tab" data-ov="orders">სია და ახალი</button></div>
     <form id="order-form" autocomplete="off" novalidate>
       <h2 id="form-title">ახალი შეკვეთა</h2>
 
@@ -183,7 +196,8 @@
   </section>
 
   <section id="view-board" class="view">
-    <h2>დაფა</h2>
+    <div class="seg" role="tablist" aria-label="შეკვეთების ხედი"><button type="button" role="tab" data-ov="board">დაფა</button><button type="button" role="tab" data-ov="orders">სია და ახალი</button></div>
+    <h2 class="sr-only">დაფა</h2>
     <p class="sh-today" id="sh-today-board" hidden></p>
     <div class="chips bf" id="bf-who" role="tablist" aria-label="ვისი"></div>
     <div class="chips bf" id="bf-shop" role="tablist" aria-label="მაღაზია"></div>
@@ -309,8 +323,8 @@
 </main>
 
 <nav class="tabbar" aria-label="ნავიგაცია">
-  <button class="tab active" data-view="orders"><svg class="ic"><use href="#i-list"/></svg><span>შეკვეთები</span></button>
-  <button class="tab" data-view="board"><svg class="ic"><use href="#i-board"/></svg><span>დაფა</span></button>
+  <button class="tab active" data-view="today"><svg class="ic"><use href="#i-home"/></svg><span>დღეს</span></button>
+  <button class="tab" data-view="orders"><svg class="ic"><use href="#i-board"/></svg><span>შეკვეთები</span></button>
   <button class="tab" data-view="tasks"><span class="tab-ic"><svg class="ic"><use href="#i-task"/></svg><b class="tab-badge" id="tasks-badge" hidden></b></span><span>დავალებები</span></button>
   <button class="tab" data-view="more" aria-haspopup="dialog"><svg class="ic"><use href="#i-more"/></svg><span>მეტი</span></button>
 </nav>
