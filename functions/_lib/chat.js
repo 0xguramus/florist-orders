@@ -10,6 +10,7 @@ export const UNREAD_DAYS = 30;   // წაუკითხავად მხო�
 export const CHANNELS = ['all', 'mono', 'friends'];
 export const CHANNEL_NAMES = { all: 'მთელი გუნდი', mono: 'Mono Flowers', friends: 'Friends Flower Shop' };
 
+const iso = v => v ? String(v).replace(' ', 'T') + 'Z' : null;
 const isMgr = u => u.role === 'owner' || u.role === 'manager';
 const COURIER_STATUSES = ['ready', 'shipped'];
 
@@ -86,8 +87,8 @@ export async function withExtras(db, rows) {
 }
 
 export const msgOut = (r, photos = [], mentions = []) => r.deleted_at
-  ? { id: r.id, ch: r.channel, byId: r.user_id, by: r.user_name, at: r.created_at, deleted: true, body: '', photos: [], mentions: [] }
-  : { id: r.id, ch: r.channel, byId: r.user_id, by: r.user_name, at: r.created_at, editedAt: r.edited_at, body: r.body, photos, mentions };
+  ? { id: r.id, ch: r.channel, byId: r.user_id, by: r.user_name, at: iso(r.created_at), deleted: true, body: '', photos: [], mentions: [] }
+  : { id: r.id, ch: r.channel, byId: r.user_id, by: r.user_name, at: iso(r.created_at), editedAt: iso(r.edited_at), body: r.body, photos, mentions };
 
 // შეტყობინების ფოტოების წაშლა (R2 + media); chat_media კასკადით იშლება
 export async function dropMessagePhotos(env, db, where, binds) {
@@ -144,7 +145,7 @@ export async function chatOverview(db, user) {
   const lastRows = new Map();
   if (ids.length) {
     const { results } = await db.prepare(`SELECT ${MSG_COLS}, (SELECT COUNT(*) FROM chat_media cm WHERE cm.message_id = m.id) AS photo_count FROM ${MSG_FROM} WHERE m.id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
-    for (const r of results) lastRows.set(r.channel, { id: r.id, byId: r.user_id, by: r.user_name, at: r.created_at, body: r.body.slice(0, 140), photos: r.photo_count });
+    for (const r of results) lastRows.set(r.channel, { id: r.id, byId: r.user_id, by: r.user_name, at: iso(r.created_at), body: r.body.slice(0, 140), photos: r.photo_count });
   }
   const counts = ch => { const u = unread.get(ch); return { unread: u ? u.n : 0, mentions: u ? u.mentions : 0 }; };
   const channels = visibleCh.map(ch => ({ ch, name: CHANNEL_NAMES[ch], last: lastRows.get(ch) || null, ...counts(ch) }));

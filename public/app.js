@@ -144,7 +144,7 @@ function maybeSync(maxAge = 30000) {
 }
 function renderCurrent() {
   const v = document.body.dataset.view;
-  if (v === 'today') renderToday(); else if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'dash') loadDash();
+  if (v === 'today') renderToday(); else if (v === 'chat') renderChat(); else if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'board') renderBoard(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'dash') loadDash();
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
@@ -212,12 +212,16 @@ function show(view) {
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === tabOf));
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   document.body.dataset.view = view;
+  if (view !== 'chat') document.body.classList.remove('in-thread');
   renderCurrent(); // მეხსიერებიდან, მყისიერად
   if (view === 'media') { MEDIA.err = false; if (MEDIA.loaded && Date.now() - MEDIA.at > 120000) loadMedia(true); }
   window.scrollTo(0, 0);
   maybeSync();
 }
-$$('.tab').forEach(t => t.addEventListener('click', () => t.dataset.view === 'more' ? openMore() : show(t.dataset.view === 'orders' ? ordersPref() : t.dataset.view)));
+$$('.tab').forEach(t => t.addEventListener('click', () => {
+  if (t.dataset.view === 'chat' && CHAT.cur) { chatClearComposer(); CHAT.cur = null; loadChatList(); }
+  t.dataset.view === 'more' ? openMore() : show(t.dataset.view === 'orders' ? ordersPref() : t.dataset.view);
+}));
 $$('.seg').forEach(el => el.addEventListener('click', e => { const b = e.target.closest('[data-ov]'); if (b) show(b.dataset.ov); }));
 function openMore() {
   $$('#dlg-more [data-go]').forEach(b => { const v = b.dataset.go; b.hidden = (v === 'dash' && !isMgrRole()) || (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs); });
@@ -893,7 +897,9 @@ function renderOrderDialog() {
       : `<div class="od-asg">${o.assigneeName ? `<span class="asg">${avatar(o.assigneeName, o.assigneeId)}${esc(o.assigneeName)}</span>` : '<span class="asg none">არავინ</span>'}</div>`}
     <div class="od-sec">ისტორია</div>
     <ul class="hist" id="od-hist"></ul>
+    <button type="button" class="btn ghost full" id="od-chat"><svg class="ic"><use href="#i-chat"/></svg><span>საუბარი</span></button>
     ${can.write ? '<button type="button" class="btn ghost full" data-edit-order><svg class="ic"><use href="#i-edit"/></svg>რედაქტირება</button>' : ''}`;
+  renderOrderChatBtn();
 }
 $('#od-body').addEventListener('click', e => {
   const st = e.target.closest('[data-st]'), tk = e.target.closest('[data-take]'), rl = e.target.closest('[data-release]'), ed = e.target.closest('[data-edit-order]');
@@ -2631,8 +2637,301 @@ function renderDash() {
 }
 
 let booted = false;
+/* ---------- გუნდის ჩატი ---------- */
+// სია: არხები (მთელი გუნდი, მაღაზიები) + შეკვეთის საუბრები. ღია საუბარი ახლდება ყოველ 3 წამში, სია და ნიშანი — ყოველ 30 წამში (ჩატის სიაზე — 10 წამში).
+const CHAT = { list: null, listAt: 0, cur: null, msgs: [], more: false, readId: 0, order: null, now: null, loaded: false, busy: false, pend: [], ment: new Map(), editId: null, menu: null };
+const CH_NAMES = { all: 'მთელი გუნდი', mono: 'Mono Flowers', friends: 'Friends Flower Shop' };
+const CH_SUB = { all: 'ყველა თანამშრომელი, კურიერების ჩათვლით', mono: 'Mono Flowers-ის გუნდი', friends: 'Friends Flower Shop-ის გუნდი' };
+const isOrderCh = ch => /^order:\d+$/.test(ch || '');
+const chOrderId = ch => Number(String(ch).slice(6));
+const orderTitle = n => n == null ? 'უნომრო შეკვეთა' : `შეკვეთა №${n}`;
+function chTitle(ch, number) {
+  if (!isOrderCh(ch)) return CH_NAMES[ch] || ch;
+  if (number !== undefined) return orderTitle(number);
+  const o = db.orders.find(x => sameId(x.id, chOrderId(ch)));
+  return orderTitle(o ? o.number : CHAT.order?.number);
+}
+// იგივე წესი, რაც სერვერზე (_lib/chat.js): ვის ჩანს ეს საუბარი — მოხსენიების სიისთვის
+function seesChat(u, ch, order) {
+  if (ch === 'all') return true;
+  if (ch === 'mono' || ch === 'friends') return u.role === 'owner' || u.role === 'manager' || u.shop === 'both' || u.shop === ch;
+  return u.role !== 'courier' || ['ready', 'shipped'].includes(order?.status);
+}
+const firstName = n => String(n || '—').split(/\s+/)[0];
+function chTime(iso) {
+  const d = new Date(iso); if (isNaN(d)) return '';
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const y = new Date(now); y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'გუშინ';
+  return `${d.getDate()} ${SHORT_M[d.getMonth()]}`;
+}
+function chPreview(last) {
+  if (!last) return '<i>შეტყობინება ჯერ არ არის</i>';
+  const who = last.byId === ME.id ? 'თქვენ' : esc(firstName(last.by));
+  const txt = last.body ? esc(last.body) : last.photos ? 'ფოტო' : '';
+  return `${who}: ${txt}`;
+}
+
+function updateChatBadge() {
+  const b = $('#chat-badge'), L = CHAT.list; if (!b || !L) return;
+  b.hidden = !L.unread; b.textContent = L.unread > 99 ? '99+' : String(L.unread); b.classList.toggle('late', L.mentions > 0);
+  const tab = $('.tab[data-view=chat]');
+  if (tab) tab.setAttribute('aria-label', L.unread ? `ჩატი: წაუკითხავი ${L.unread}${L.mentions ? `, მოგიხსენიეს ${L.mentions}-ჯერ` : ''}` : 'ჩატი');
+}
+async function loadChatList() {
+  if (!ME) return;
+  try {
+    CHAT.list = await api('chat'); CHAT.listAt = Date.now();
+    updateChatBadge();
+    if (document.body.dataset.view === 'chat' && !CHAT.cur) renderChatList();
+    if ($('#dlg-order').open) renderOrderChatBtn();
+  } catch (e) { if (e.status && e.status !== 401 && document.body.dataset.view === 'chat' && !CHAT.cur && !CHAT.list) $('#chat-list').innerHTML = `<p class="meta">${esc(e.message)}</p>`; }
+}
+function chRow(ch, title, sub, last, unread, mentions, icon) {
+  return `<button type="button" class="chr${unread ? ' unread' : ''}" data-ch="${esc(ch)}">
+    <span class="chr-ic"><svg class="ic"><use href="#${icon}"/></svg></span>
+    <span class="chr-main"><b>${title}</b>${sub ? `<span class="chr-sub">${sub}</span>` : ''}<small>${chPreview(last)}</small></span>
+    <span class="chr-side">${last ? `<small>${chTime(last.at)}</small>` : ''}${unread ? `<b class="cnt${mentions ? ' at' : ''}" aria-label="წაუკითხავი ${unread}">${mentions ? '@' : ''}${unread > 99 ? '99+' : unread}</b>` : ''}</span>
+  </button>`;
+}
+function renderChatList() {
+  const box = $('#chat-list'), L = CHAT.list;
+  if (!L) { box.innerHTML = '<p class="meta">იტვირთება…</p>'; return; }
+  const chans = L.channels.map(c => chRow(c.ch, esc(c.name), '', c.last, c.unread, c.mentions, c.ch === 'all' ? 'i-users' : 'i-chat')).join('');
+  const threads = [...L.threads].sort((a, b) => (b.unread > 0) - (a.unread > 0) || (b.last?.id || 0) - (a.last?.id || 0));
+  const th = threads.map(t => chRow(t.ch, esc(orderTitle(t.number)), `${statusPill(t.status)}${t.shop ? `<span class="shop-b">${esc(shopLabel(t.shop))}</span>` : ''}${t.involved ? '<span class="chr-mine">თქვენ ხართ ჩართული</span>' : ''}`, t.last, t.unread, t.mentions, 'i-board')).join('');
+  box.innerHTML = `<div class="chat-sec">არხები</div>${chans}
+    <div class="chat-sec">შეკვეთების საუბრები</div>
+    ${th || '<p class="meta">ჯერ არცერთ შეკვეთაზე არ უსაუბრიათ. საუბარს შეკვეთის ბარათიდან დაიწყებთ, ღილაკით „საუბარი“.</p>'}`;
+}
+$('#chat-list').addEventListener('click', e => { const r = e.target.closest('[data-ch]'); if (r) openChat(r.dataset.ch); });
+
+function openChat(ch) {
+  if (CHAT.cur !== ch) { CHAT.cur = ch; CHAT.msgs = []; CHAT.more = false; CHAT.readId = 0; CHAT.order = null; CHAT.now = null; CHAT.loaded = false; CHAT.menu = null; chatClearComposer(); }
+  show('chat');
+  loadThread();
+}
+function closeChat() { CHAT.cur = null; CHAT.menu = null; chatClearComposer(); renderChat(); window.scrollTo(0, 0); loadChatList(); }
+$('#ch-back').onclick = closeChat;
+$('#ch-order').onclick = () => { if (!isOrderCh(CHAT.cur)) return; const id = chOrderId(CHAT.cur); if (db.orders.some(o => sameId(o.id, id))) openOrder(id); else toast('ეს შეკვეთა სიაში ვერ მოიძებნა. განაახლეთ გვერდი.'); };
+
+function renderChat() {
+  const inThread = !!CHAT.cur;
+  $('#chat-home').hidden = inThread; $('#chat-thread').hidden = !inThread;
+  document.body.classList.toggle('in-thread', inThread && document.body.dataset.view === 'chat');
+  if (inThread) renderThread(); else renderChatList();
+}
+const nearBottom = () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
+const toBottom = () => requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
+async function loadThread(older = false) {
+  const ch = CHAT.cur; if (!ch) return;
+  const before = older && CHAT.msgs.length ? CHAT.msgs[0].id : null;
+  if (!older) renderThread();
+  try {
+    const r = await api(`chat/messages?ch=${encodeURIComponent(ch)}${before ? `&before=${before}` : ''}`);
+    if (CHAT.cur !== ch) return;
+    if (older) {
+      const h = document.documentElement.scrollHeight;
+      CHAT.msgs = [...r.messages, ...CHAT.msgs]; CHAT.more = r.more; renderThread();
+      requestAnimationFrame(() => window.scrollBy(0, document.documentElement.scrollHeight - h));
+      return;
+    }
+    CHAT.msgs = r.messages; CHAT.more = r.more; CHAT.readId = r.readId; CHAT.order = r.order; CHAT.now = r.now; CHAT.loaded = true;
+    renderThread(); toBottom(); markChatRead();
+  } catch (e) {
+    toast(e.message);
+    if ([403, 404].includes(e.status) && CHAT.cur === ch) closeChat();
+  }
+}
+async function pollThread() {
+  const ch = CHAT.cur;
+  if (!ch || !CHAT.loaded || CHAT.busy || document.body.dataset.view !== 'chat' || document.visibilityState !== 'visible') return;
+  const after = CHAT.msgs.reduce((m, x) => Math.max(m, x.id), 0);
+  CHAT.busy = true;
+  try {
+    const r = await api(`chat/messages?ch=${encodeURIComponent(ch)}&after=${after}${CHAT.now ? `&since=${encodeURIComponent(CHAT.now)}` : ''}`);
+    if (CHAT.cur !== ch) return;
+    CHAT.now = r.now; CHAT.order = r.order || CHAT.order;
+    if (!r.messages.length) return;
+    const stick = nearBottom();
+    let added = false;
+    for (const m of r.messages) { const i = CHAT.msgs.findIndex(x => x.id === m.id); if (i >= 0) CHAT.msgs[i] = m; else { CHAT.msgs.push(m); added = true; } }
+    CHAT.msgs.sort((a, b) => a.id - b.id);
+    renderThread();
+    if (added && stick) toBottom();
+    markChatRead();
+  } catch (e) {
+    if ([403, 404].includes(e.status) && CHAT.cur === ch) { toast(e.status === 404 ? 'ეს საუბარი აღარ არსებობს.' : e.message); closeChat(); }
+  } finally { CHAT.busy = false; }
+}
+function markChatRead() {
+  const ch = CHAT.cur; if (!ch || document.visibilityState !== 'visible' || document.body.dataset.view !== 'chat') return;
+  const last = CHAT.msgs.reduce((m, x) => Math.max(m, x.id), 0);
+  if (last <= CHAT.readId) return;
+  CHAT.readId = last;
+  api('chat/read', { method: 'POST', body: { ch, lastId: last } }).catch(() => {});
+  const L = CHAT.list; if (!L) return;
+  const row = L.channels.find(c => c.ch === ch) || L.threads.find(t => t.ch === ch);
+  if (row) { row.unread = 0; row.mentions = 0; }
+  L.unread = [...L.channels, ...L.threads].reduce((s, c) => s + c.unread, 0);
+  L.mentions = [...L.channels, ...L.threads].reduce((s, c) => s + c.mentions, 0);
+  updateChatBadge();
+}
+// ტექსტი: უსაფრთხო HTML + მოხსენიებების გამოყოფა
+function chBody(m) {
+  let h = esc(m.body);
+  for (const uid of m.mentions || []) {
+    const n = (db.team.find(u => u.id === uid) || (uid === ME.id ? ME : null))?.name; if (!n) continue;
+    h = h.split('@' + esc(n)).join(`<span class="ment${uid === ME.id ? ' me' : ''}">@${esc(n)}</span>`);
+  }
+  return h;
+}
+const chPhotoUrl = (mid, pid) => `/api/chat/messages/${mid}/photos/${pid}`;
+function renderThread() {
+  const ch = CHAT.cur; if (!ch) return;
+  $('#ch-name').textContent = chTitle(ch);
+  const o = CHAT.order;
+  $('#ch-sub').innerHTML = isOrderCh(ch) ? (o ? `${statusPill(o.status)} ${esc(fmtDate(o.date))}` : '') : esc(CH_SUB[ch] || '');
+  $('#ch-order').hidden = !isOrderCh(ch);
+  const box = $('#ch-msgs');
+  if (!CHAT.loaded) { box.innerHTML = '<p class="meta">იტვირთება…</p>'; return; }
+  if (!CHAT.msgs.length) { box.innerHTML = `<div class="ch-empty"><svg class="ic"><use href="#i-chat"/></svg><p>${isOrderCh(ch) ? 'ამ შეკვეთაზე ჯერ არავის დაუწერია. აქ დაწერეთ ყველაფერი, რაც ამ შეკვეთას ეხება.' : 'ჯერ არავის დაუწერია. დაწერეთ პირველი შეტყობინება.'}</p></div>`; return; }
+  let html = CHAT.more ? '<button type="button" class="btn ghost sm ch-older" data-older>ძველი შეტყობინებები</button>' : '';
+  let prevDay = '', prev = null;
+  for (const m of CHAT.msgs) {
+    const d = new Date(m.at), day = d.toDateString();
+    if (day !== prevDay) { html += `<div class="ch-day"><span>${d.toDateString() === new Date().toDateString() ? 'დღეს' : esc(fmtDate(toDateInput(d)))}</span></div>`; prevDay = day; prev = null; }
+    const mine = m.byId === ME.id;
+    const cont = prev && prev.byId === m.byId && !prev.deleted && d - new Date(prev.at) < 5 * 60000;
+    const toMe = !mine && (m.mentions || []).includes(ME.id);
+    const acts = !m.deleted && (mine || isMgrRole());
+    html += `<div class="msg ${mine ? 'mine' : 'theirs'}${cont ? ' cont' : ''}${toMe ? ' to-me' : ''}" data-mid="${m.id}">
+      ${mine ? '' : cont ? '<span class="av-sp"></span>' : avatar(m.by || '?', m.byId)}
+      <div class="bub">
+        ${!mine && !cont ? `<b class="who">${esc(m.by || '—')}</b>` : ''}
+        ${m.deleted ? '<i class="gone">შეტყობინება წაიშალა</i>' : `${m.body ? `<div class="txt">${chBody(m)}</div>` : ''}${m.photos.length ? `<div class="ch-ph n${Math.min(m.photos.length, 4)}">${m.photos.map(p => `<button type="button" class="pth" data-cphoto="${m.id}:${p.id}" aria-label="ფოტოს გახსნა"><img loading="lazy" decoding="async" alt="" src="${chPhotoUrl(m.id, p.id)}"></button>`).join('')}</div>` : ''}`}
+        <small class="tm">${pad(d.getHours())}:${pad(d.getMinutes())}${m.editedAt && !m.deleted ? ' · შესწორდა' : ''}</small>
+        ${CHAT.menu === m.id && acts ? `<div class="msg-menu">${mine && m.body !== undefined ? '<button type="button" class="btn ghost sm" data-medit>რედაქტირება</button>' : ''}<button type="button" class="btn danger sm" data-mdel>წაშლა</button></div>` : ''}
+      </div>
+      ${acts ? `<button type="button" class="msg-act" data-mact="${m.id}" aria-label="შეტყობინების მოქმედებები" aria-expanded="${CHAT.menu === m.id}"><svg class="ic"><use href="#i-more"/></svg></button>` : ''}
+    </div>`;
+    prev = m;
+  }
+  box.innerHTML = html;
+}
+$('#ch-msgs').addEventListener('click', async e => {
+  const b = n => e.target.closest(n);
+  if (b('[data-older]')) { b('[data-older]').disabled = true; loadThread(true); return; }
+  const ph = b('[data-cphoto]'); if (ph) { const [mid, pid] = ph.dataset.cphoto.split(':'); showPhoto(chPhotoUrl(mid, pid)); return; }
+  const act = b('[data-mact]'); if (act) { const id = Number(act.dataset.mact); CHAT.menu = CHAT.menu === id ? null : id; renderThread(); return; }
+  const row = b('[data-mid]'), id = row && Number(row.dataset.mid), m = CHAT.msgs.find(x => x.id === id);
+  if (!m) return;
+  if (b('[data-medit]')) {
+    CHAT.menu = null; CHAT.editId = m.id; renderThread();
+    $('#ch-text').value = m.body; $('#ch-edit').hidden = false; $('#ch-photo').hidden = true; chGrow(); $('#ch-text').focus();
+  } else if (b('[data-mdel]')) {
+    if (!confirm(m.byId === ME.id ? 'წავშალოთ შეტყობინება?' : `წავშალოთ ${m.by || 'თანამშრომლის'} შეტყობინება?`)) return;
+    try { await api(`chat/messages/${m.id}`, { method: 'DELETE' }); Object.assign(m, { deleted: true, body: '', photos: [], mentions: [] }); CHAT.menu = null; if (CHAT.editId === m.id) chatClearComposer(); renderThread(); }
+    catch (err) { toast(err.message); }
+  }
+});
+
+// ---- შეტყობინების დაწერა: ტექსტი, ფოტოები (≤4), @მოხსენიება, რედაქტირება ----
+function chatClearComposer() {
+  CHAT.pend.forEach(p => URL.revokeObjectURL(p.url)); CHAT.pend = []; CHAT.ment = new Map(); CHAT.editId = null;
+  const t = $('#ch-text'); if (t) { t.value = ''; t.style.height = ''; }
+  $('#ch-edit').hidden = true; $('#ch-photo').hidden = false; $('#ch-mpop').hidden = true; chRenderPending();
+}
+function chRenderPending() {
+  const box = $('#ch-prev'); box.hidden = !CHAT.pend.length;
+  box.innerHTML = CHAT.pend.map((p, i) => `<span class="pv"><img alt="" src="${p.url}"><button type="button" data-rm="${i}" aria-label="ფოტოს მოხსნა"><svg class="ic"><use href="#i-x"/></svg></button></span>`).join('');
+}
+function chGrow() { const el = $('#ch-text'); el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 140) + 'px'; }
+$('#ch-edit-x').onclick = chatClearComposer;
+$('#ch-photo').onclick = () => $('#ch-input').click();
+$('#ch-input').onchange = e => {
+  for (const f of e.target.files) { if (CHAT.pend.length >= 4) { toast('ერთ შეტყობინებაზე მაქსიმუმ 4 ფოტოა.'); break; } CHAT.pend.push({ file: f, url: URL.createObjectURL(f) }); }
+  e.target.value = ''; chRenderPending();
+};
+$('#ch-prev').addEventListener('click', e => { const r = e.target.closest('[data-rm]'); if (!r) return; const [p] = CHAT.pend.splice(Number(r.dataset.rm), 1); URL.revokeObjectURL(p.url); chRenderPending(); });
+let mentionHits = [];
+function chMentionCheck() {
+  const el = $('#ch-text'), pop = $('#ch-mpop');
+  const m = /(?:^|\s)@([^\s@]{0,24})$/.exec(el.value.slice(0, el.selectionStart));
+  if (!m || !CHAT.cur) { pop.hidden = true; mentionHits = []; return; }
+  const q = m[1].toLowerCase();
+  mentionHits = db.team.filter(u => u.id !== ME.id && seesChat(u, CHAT.cur, CHAT.order) && u.name.toLowerCase().includes(q)).slice(0, 6);
+  pop.hidden = !mentionHits.length;
+  pop.innerHTML = mentionHits.map((u, i) => `<button type="button" role="option" data-uid="${u.id}"${i === 0 ? ' class="on"' : ''}>${avatar(u.name, u.id)}<span>${esc(u.name)}</span></button>`).join('');
+}
+function chMentionPick(uid) {
+  const u = db.team.find(x => x.id === uid), el = $('#ch-text'); if (!u) return;
+  const pos = el.selectionStart, before = el.value.slice(0, pos).replace(/@([^\s@]{0,24})$/, `@${u.name} `);
+  el.value = before + el.value.slice(pos); el.selectionStart = el.selectionEnd = before.length;
+  CHAT.ment.set(u.name, u.id); $('#ch-mpop').hidden = true; mentionHits = []; el.focus(); chGrow();
+}
+$('#ch-mpop').addEventListener('mousedown', e => e.preventDefault());
+$('#ch-mpop').addEventListener('click', e => { const b = e.target.closest('[data-uid]'); if (b) chMentionPick(Number(b.dataset.uid)); });
+$('#ch-text').addEventListener('input', () => { chGrow(); chMentionCheck(); });
+$('#ch-text').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && mentionHits.length && !$('#ch-mpop').hidden) { e.preventDefault(); chMentionPick(mentionHits[0].id); return; }
+  if (e.key === 'Escape' && !$('#ch-mpop').hidden) { $('#ch-mpop').hidden = true; return; }
+  // კომპიუტერზე Enter აგზავნის (Shift+Enter — ახალი ხაზი); ტელეფონზე Enter ახალი ხაზია
+  if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer: fine)').matches) { e.preventDefault(); $('#ch-form').requestSubmit(); }
+});
+async function sendChatPhoto(mid, file) {
+  const p = await prepPhoto(file);
+  const q = new URLSearchParams({ name: p.name, type: p.type, w: p.w || '', h: p.h || '' });
+  return (await xhrSend('POST', `/api/chat/messages/${mid}/photos?${q}`, p.blob, { 'content-type': p.type })).photo;
+}
+$('#ch-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const ch = CHAT.cur, text = $('#ch-text').value.trim(), files = CHAT.pend.map(p => p.file);
+  if (!ch || (!text && !files.length && !CHAT.editId)) return;
+  const btn = $('#ch-send'); btn.disabled = true;
+  try {
+    if (CHAT.editId) {
+      const { message } = await api(`chat/messages/${CHAT.editId}`, { method: 'PATCH', body: { body: text } });
+      const i = CHAT.msgs.findIndex(x => x.id === message.id); if (i >= 0) CHAT.msgs[i] = message;
+      chatClearComposer(); renderThread(); return;
+    }
+    const mentionIds = [...CHAT.ment].filter(([n]) => text.includes('@' + n)).map(([, id]) => id);
+    const { message } = await api('chat/messages', { method: 'POST', body: { ch, body: text, mentionIds, withPhotos: files.length > 0 } });
+    chatClearComposer();
+    if (CHAT.cur === ch && !CHAT.msgs.some(x => x.id === message.id)) { CHAT.msgs.push(message); CHAT.readId = Math.max(CHAT.readId, message.id); renderThread(); toBottom(); }
+    if (files.length) {
+      if (files.length > 1) toast('ფოტოები იტვირთება…'); else toast('ფოტო იტვირთება…');
+      for (const f of files) { try { message.photos.push(await sendChatPhoto(message.id, f)); renderThread(); toBottom(); } catch (err) { toast(err.message); } }
+      if (!message.photos.length && !text) {
+        await api(`chat/messages/${message.id}`, { method: 'DELETE' }).catch(() => {});
+        CHAT.msgs = CHAT.msgs.filter(x => x.id !== message.id); renderThread();
+        toast('ფოტო ვერ აიტვირთა, შეტყობინება არ გაიგზავნა.');
+      }
+    }
+  } catch (err) { toast(err.message); } finally { btn.disabled = false; }
+});
+
+// შეკვეთის ბარათში: „საუბარი“ (წაუკითხავის რაოდენობით)
+function renderOrderChatBtn() {
+  const b = $('#od-chat'); if (!b) return;
+  const t = CHAT.list?.threads.find(x => x.ch === `order:${odId}`);
+  b.querySelector('span').textContent = t?.unread ? `საუბარი · ${t.unread} ახალი` : t?.last ? 'საუბარი' : 'საუბრის დაწყება';
+}
+$('#od-body').addEventListener('click', e => { if (!e.target.closest('#od-chat')) return; const id = odId; $('#dlg-order').close(); openChat(`order:${id}`); });
+
+// ავტომატური განახლება
+setInterval(pollThread, 3000);
+setInterval(() => {
+  if (!booted || document.visibilityState !== 'visible') return;
+  const onList = document.body.dataset.view === 'chat' && !CHAT.cur;
+  if (Date.now() - CHAT.listAt > (onList ? 10000 : 30000)) loadChatList();
+}, 5000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && booted) { loadChatList(); pollThread(); } });
+
 function startUI() {
   applyRole(); resetForm(); resetWoForm(); renderOrders();
+  loadChatList();
   show('today');   // ყველას მთავარი ეკრანი — „დღეს“ (მენეჯერს „დღის მიმოხილვა“ ერთი შეხებით აქვს)
   booted = true;
   // ჩატვირთვის ეკრანი DOM-იდან ამოვიღოთ, რომ „იტვირთება…“ აღარსად გამოჩნდეს
