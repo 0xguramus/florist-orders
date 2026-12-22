@@ -1,6 +1,6 @@
 // მომხმარებლების საერთო ფუნქციები: ვალიდაცია, პაროლის წესები, ღია ფორმა (pw_hash არასოდეს გადის გარეთ).
 import { HttpError } from './db.js';
-import { ROLES, SHOPS } from './perm.js';
+import { ROLES } from './perm.js';
 
 export const MIN_PASSWORD = 8, MAX_PASSWORD = 200;
 // ძველი (ერთპაროლიანი) ვერსიის შესვლის გვერდი ფარულ ველში „florist“-ს აგზავნიდა და ბრაუზერის/iPhone-ის შენახული პაროლი ამ სახელზეა.
@@ -25,10 +25,6 @@ export function cleanLogin(v) {
 }
 export function cleanRole(v) {
   if (!ROLES.includes(v)) throw new HttpError(400, 'აირჩიეთ როლი.');
-  return v;
-}
-export function cleanShop(v) {
-  if (!SHOPS.includes(v)) throw new HttpError(400, 'აირჩიეთ მაღაზია.');
   return v;
 }
 export function cleanPassword(v) {

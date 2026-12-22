@@ -1,4 +1,4 @@
-// გუნდის ჩატი: არხები ('all' — ყველა, 'mono' / 'friends' — მაღაზიის გუნდი) და შეკვეთის საუბრები ('order:<id>').
+// გუნდის ჩატი: არხები ('all' — ყველა) და შეკვეთის საუბრები ('order:<id>').
 // რეალურ დროში მუშაობა: ბრაუზერი ყოველ რამდენიმე წამში ეკითხება ახალ შეტყობინებებს (D1, დამატებითი სერვისის გარეშე).
 import { HttpError, forbidden } from './db.js';
 import { removeMediaRows } from './media.js';
@@ -7,8 +7,8 @@ export const MAX_BODY = 2000;
 export const MAX_MSG_PHOTOS = 4;
 export const PAGE = 50;
 export const UNREAD_DAYS = 30;   // წაუკითხავად მხოლოდ ბოლო 30 დღის შეტყობინებები ითვლება
-export const CHANNELS = ['all', 'mono', 'friends'];
-export const CHANNEL_NAMES = { all: 'მთელი გუნდი', mono: 'Mono Flowers', friends: 'Friends Flower Shop' };
+export const CHANNELS = ['all'];
+export const CHANNEL_NAMES = { all: 'მთელი გუნდი' };
 
 const iso = v => v ? String(v).replace(' ', 'T') + 'Z' : null;
 const isMgr = u => u.role === 'owner' || u.role === 'manager';
@@ -27,10 +27,7 @@ export function parseChannel(v) {
 
 // ვის შეუძლია არხის/საუბრის ნახვა (order — შეკვეთის მწკრივი { status, shop } ან null)
 export function userSees(user, info, order) {
-  if (info.kind === 'channel') {
-    if (info.ch === 'all' || isMgr(user)) return true;
-    return user.shop === 'both' || user.shop === info.ch;
-  }
+  if (info.kind === 'channel') return true;
   if (!order) return false;
   return user.role !== 'courier' || COURIER_STATUSES.includes(order.status);
 }
@@ -112,7 +109,7 @@ export async function chatOverview(db, user) {
   const me = user.id;
   const recentCut = `datetime('now', '-${UNREAD_DAYS} days')`;
   const [chLastRes, lastRes, unreadRes, mineRes] = await db.batch([
-    db.prepare(`SELECT channel, MAX(id) AS last_id FROM chat_messages WHERE deleted_at IS NULL AND channel IN ('all','mono','friends') GROUP BY channel`),
+    db.prepare(`SELECT channel, MAX(id) AS last_id FROM chat_messages WHERE deleted_at IS NULL AND channel = 'all' GROUP BY channel`),
     db.prepare(`SELECT channel, MAX(id) AS last_id FROM chat_messages WHERE deleted_at IS NULL AND channel LIKE 'order:%' GROUP BY channel ORDER BY last_id DESC LIMIT 60`),
     db.prepare(`SELECT m.channel, COUNT(*) AS n, COUNT(mm.user_id) AS mentions FROM chat_messages m
       LEFT JOIN chat_reads r ON r.user_id = ?1 AND r.channel = m.channel

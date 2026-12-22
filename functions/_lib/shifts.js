@@ -1,5 +1,6 @@
 // ცვლების განრიგი: ვალიდაცია, კვირის ანგარიში (ორშაბათი–კვირა, თბილისის დროით), გადაფარვის შემოწმება.
 import { HttpError } from './db.js';
+import { SHOP } from './perm.js';
 import { isDate, dayShift, weekdayOf, tbilisiToday, dayDiff } from './checklists.js';
 
 export { isDate, dayShift, weekdayOf, tbilisiToday, dayDiff };
@@ -15,7 +16,6 @@ export const parseTime = (v, label) => {
 export const weekStart = d => dayShift(d, -((weekdayOf(d) + 6) % 7));
 export const weekDays = mon => Array.from({ length: 7 }, (_, i) => dayShift(mon, i));
 
-const SHOPS = ['mono', 'friends'];
 export const shiftOut = s => ({
   id: s.id, userId: s.user_id, name: s.name, role: s.role ?? null,
   shop: s.shop, date: s.date, start: s.start_time, end: s.end_time, note: s.note || '',
@@ -25,14 +25,13 @@ export const presetOut = p => ({ id: p.id, name: p.name, start: p.start_time, en
 export function parseShift(b) {
   const userId = Number(b?.userId);
   if (!Number.isInteger(userId) || userId < 1) throw new HttpError(400, 'აირჩიეთ თანამშრომელი.');
-  if (!SHOPS.includes(b?.shop)) throw new HttpError(400, 'აირჩიეთ მაღაზია.');
   if (!isDate(b?.date)) throw new HttpError(400, 'თარიღი არასწორია.');
   const start = parseTime(b?.start ?? b?.startTime, 'დაწყების დრო');
   const end = parseTime(b?.end ?? b?.endTime, 'დასრულების დრო');
   if (start >= end) throw new HttpError(400, 'დასრულების დრო დაწყების დროზე გვიან უნდა იყოს.');
   const note = String(b?.note ?? '').trim().replace(/\s+/g, ' ');
   if (note.length > 200) throw new HttpError(400, 'შენიშვნა ძალიან გრძელია (მაქსიმუმ 200 სიმბოლო).');
-  return { userId, shop: b.shop, date: b.date, start, end, note };
+  return { userId, shop: SHOP, date: b.date, start, end, note };
 }
 
 export function parsePreset(b) {

@@ -1,6 +1,6 @@
 // დღის მიმოხილვა: ერთი D1 batch, თბილისის კალენდარული დღე (UTC+4).
 import { HttpError } from './db.js';
-import { isDate, tbilisiToday, dayShift, nearToday, ensureRuns } from './checklists.js';
+import { isDate, tbilisiToday, dayShift, nearToday, ensureRuns, RUN_VISIBLE } from './checklists.js';
 
 const STATUSES = ['new', 'assembling', 'ready', 'shipped', 'delivered', 'cancelled'];
 const n = v => Number(v) || 0;
@@ -85,7 +85,7 @@ export async function loadDashboard(db, { date, shop }) {
     db.prepare(`SELECT r.id, r.name, r.shop, r.start_time, r.due_time,
         (SELECT COUNT(*) FROM checklist_run_items i WHERE i.run_id = r.id) AS total,
         (SELECT COUNT(*) FROM checklist_run_items i WHERE i.run_id = r.id AND i.checked = 1) AS done
-      FROM checklist_runs r WHERE r.date = ? AND ${rs.sql} ORDER BY r.id`).bind(date, ...rs.binds),
+      FROM checklist_runs r WHERE r.date = ? AND ${RUN_VISIBLE} AND ${rs.sql} ORDER BY r.id`).bind(date, ...rs.binds),
     db.prepare(`SELECT s.id, s.user_id, u.name, s.shop, s.start_time, s.end_time, s.note
       FROM shifts s JOIN users u ON u.id = s.user_id
       WHERE s.date = ? AND ${ss.sql} ORDER BY s.start_time, u.name`).bind(date, ...ss.binds),

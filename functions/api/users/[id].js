@@ -1,6 +1,6 @@
 import { handler, json, readJson, parseId, HttpError } from '../../_lib/db.js';
 import { hashPassword } from '../../_lib/auth.js';
-import { USER_COLS, publicUser, cleanUserName, cleanLogin, cleanRole, cleanShop, cleanPassword } from '../../_lib/users.js';
+import { USER_COLS, publicUser, cleanUserName, cleanLogin, cleanRole, cleanPassword } from '../../_lib/users.js';
 
 const notFound = () => new HttpError(404, 'თანამშრომელი ვერ მოიძებნა.');
 const full = u => ({ ...publicUser(u), createdAt: String(u.created_at).replace(' ', 'T') + 'Z' });
@@ -10,7 +10,7 @@ async function otherActiveOwners(db, id) {
   return db.prepare(`SELECT COUNT(*) AS n FROM users WHERE role = 'owner' AND active = 1 AND id != ?`).bind(id).first('n');
 }
 
-// PUT /api/users/:id {name?, login?, role?, shop?, active?, password?}
+// PUT /api/users/:id {name?, login?, role?, active?, password?}
 // active=false ან პაროლის შეცვლა session_ver-ს ზრდის: ამ ადამიანის ყველა ღია სესია მაშინვე წყდება.
 export const onRequestPut = handler(async ({ params, request, env, data }) => {
   const id = parseId(params.id), db = env.DB, me = data.user, self = id === me.id;
@@ -24,7 +24,6 @@ export const onRequestPut = handler(async ({ params, request, env, data }) => {
 
   if (b.name !== undefined) set('name', cleanUserName(b.name));
   if (b.login !== undefined) { const login = cleanLogin(b.login); if (login !== cur.login) set('login', login); }
-  if (b.shop !== undefined) set('shop', cleanShop(b.shop));
   if (b.role !== undefined) {
     const role = cleanRole(b.role);
     if (role !== cur.role) {

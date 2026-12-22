@@ -1,14 +1,13 @@
 import { handler, json, readJson, HttpError } from '../../_lib/db.js';
 import { isDate, dayShift, weekdayOf, dayDiff, parseTime, findOverlaps, requireUser, insertShift, getShift, loadRange, stamp } from '../../_lib/shifts.js';
+import { SHOP } from '../../_lib/perm.js';
 
-const SHOPS = ['mono', 'friends'];
 
-// POST /api/shifts/repeat — ერთი და იმავე ცვლის დამატება რამდენიმე დღეზე (თანამშრომელი, მაღაზია, კვირის დღეები, პერიოდი, საათები).
+// POST /api/shifts/repeat — ერთი და იმავე ცვლის დამატება რამდენიმე დღეზე (თანამშრომელი, კვირის დღეები, პერიოდი, საათები).
 export const onRequestPost = handler(async ({ request, env, data }) => {
   const b = await readJson(request);
   const userId = Number(b?.userId);
   if (!Number.isInteger(userId) || userId < 1) throw new HttpError(400, 'აირჩიეთ თანამშრომელი.');
-  if (!SHOPS.includes(b?.shop)) throw new HttpError(400, 'აირჩიეთ მაღაზია.');
   const days = Array.isArray(b?.weekdays) ? [...new Set(b.weekdays.map(Number))] : [];
   if (!days.length || days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw new HttpError(400, 'აირჩიეთ კვირის დღეები.');
   if (!isDate(b?.from) || !isDate(b?.to) || b.from > b.to) throw new HttpError(400, 'თარიღი არასწორია.');
@@ -28,7 +27,7 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
   const have = new Set((await loadRange(env.DB, b.from, b.to)).filter(s => s.userId === userId).map(stamp));
   const created = [], skipped = [], overlaps = [];
   for (const date of dates) {
-    const t = { userId, shop: b.shop, date, start, end, note };
+    const t = { userId, shop: SHOP, date, start, end, note };
     if (have.has(stamp(t))) { skipped.push({ date, reason: 'duplicate' }); continue; }
     const ov = await findOverlaps(env.DB, t);
     const id = await insertShift(env.DB, t, data.user.id);

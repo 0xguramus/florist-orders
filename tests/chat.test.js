@@ -17,15 +17,10 @@ async function setup() {
   return { t, owner, mono, friends, courier };
 }
 
-test('shop channels are visible only to that shop, owner and "both"', async () => {
+test('there is one team channel for everybody; the old shop channels are gone', async () => {
   const { t, owner, mono, friends, courier } = await setup();
-  assert.equal((await send(t, mono, 'mono', 'გამარჯობა')).status, 201);
-  assert.equal((await send(t, friends, 'mono', 'x')).status, 403);
-  assert.equal((await t.call(friends, 'GET', '/api/chat/messages?ch=mono')).status, 403);
-  assert.equal((await t.call(owner, 'GET', '/api/chat/messages?ch=mono')).body.messages.length, 1);
-  assert.equal((await t.call(courier, 'GET', '/api/chat/messages?ch=mono')).status, 200); // shop both
-  assert.deepEqual((await list(t, friends)).channels.map(c => c.ch), ['all', 'friends']);
-  assert.deepEqual((await list(t, owner)).channels.map(c => c.ch), ['all', 'mono', 'friends']);
+  for (const u of [owner, mono, friends, courier]) assert.deepEqual((await list(t, u)).channels.map(c => c.ch), ['all']);
+  assert.equal((await send(t, mono, 'mono', 'x')).status, 400);
   assert.equal((await t.call(mono, 'GET', '/api/chat/messages?ch=bogus')).status, 400);
 });
 
@@ -74,10 +69,11 @@ test('unread counts, read marker and order-thread involvement', async () => {
 });
 
 test('mentions count and are limited to people who see the channel', async () => {
-  const { t, owner, mono, friends } = await setup();
-  const r = await send(t, owner, 'mono', 'ნინო, ნახე ეს', { mentionIds: [mono.id, friends.id, owner.id, 'x'] });
+  const { t, owner, mono, friends, courier } = await setup();
+  const hid = await order(t, 'new'); // კურიერს ახალი შეკვეთის საუბარი არ ჩანს
+  const r = await send(t, owner, `order:${hid}`, 'ნინო, ნახე ეს', { mentionIds: [mono.id, courier.id, owner.id, 'x'] });
   assert.equal(r.status, 201);
-  assert.deepEqual(r.body.message.mentions, [mono.id]); // friends-ს mono არ ჩანს, საკუთარი თავი არ ითვლება
+  assert.deepEqual(r.body.message.mentions, [mono.id]); // კურიერს ეს საუბარი არ ჩანს, საკუთარი თავი არ ითვლება
   const l = await list(t, mono);
   assert.equal(l.mentions, 1);
   // მოხსენიება შეკვეთის საუბარში ჩართავს
@@ -112,18 +108,19 @@ test('edit and delete rules; deleted message loses text, photos and mentions', a
 });
 
 test('photos: author only, max four, hidden from gallery, served only to those who see the channel', async () => {
-  const { t, mono, friends } = await setup();
-  const m = (await send(t, mono, 'mono', '', { withPhotos: true })).body.message;
-  assert.equal((await send(t, mono, 'mono', '')).status, 400); // ცარიელი ფოტოს გარეშე
-  assert.equal((await upPhoto(t, friends, m.id)).status, 403);
+  const { t, mono, courier } = await setup();
+  const ch = `order:${await order(t, 'new')}`;
+  const m = (await send(t, mono, ch, '', { withPhotos: true })).body.message;
+  assert.equal((await send(t, mono, ch, '')).status, 400); // ცარიელი ფოტოს გარეშე
+  assert.equal((await upPhoto(t, courier, m.id)).status, 403);
   const ids = [];
   for (let i = 0; i < 4; i++) { const r = await upPhoto(t, mono, m.id); assert.equal(r.status, 201); ids.push(r.body.photo.id); }
   assert.equal((await upPhoto(t, mono, m.id)).status, 400);
   assert.equal((await t.call(mono, 'GET', `/api/chat/messages/${m.id}/photos/${ids[0]}`, { json: false })).status, 200);
-  assert.equal((await t.call(friends, 'GET', `/api/chat/messages/${m.id}/photos/${ids[0]}`, { json: false })).status, 403);
+  assert.equal((await t.call(courier, 'GET', `/api/chat/messages/${m.id}/photos/${ids[0]}`, { json: false })).status, 403);
   assert.equal((await t.call(mono, 'GET', `/api/media/${ids[0]}/file`, { json: false })).status, 404);
   assert.equal((await t.call(mono, 'GET', '/api/media')).body.items.length, 0);
-  const msg = (await t.call(mono, 'GET', '/api/chat/messages?ch=mono')).body.messages[0];
+  const msg = (await t.call(mono, 'GET', '/api/chat/messages?ch=' + ch)).body.messages[0];
   assert.equal(msg.photos.length, 4);
 });
 

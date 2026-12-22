@@ -15,7 +15,8 @@
 //   automations    owner/manager: when-then rules for orders
 //   courier sees only orders that are ready/shipped and may move them to shipped/delivered (PATCH, checked in _lib/orders.js); no write-offs, media, summary
 export const ROLES = ['owner', 'manager', 'florist', 'courier'];
-export const SHOPS = ['mono', 'friends', 'both'];
+// მაღაზია ერთია. ბაზის სვეტებს (shop) ძველი მნიშვნელობები რჩება: ცვლასა და ჩეკლისტს SHOP ეწერება, თანამშრომელსა და შაბლონს — 'both'.
+export const SHOP = 'mono';
 
 const ALL = { owner: 'any', manager: 'any', florist: 'any', courier: 'any' };
 const WORK = { owner: 'any', manager: 'any', florist: 'any' };       // everyone except courier

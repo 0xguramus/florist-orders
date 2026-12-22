@@ -1,6 +1,7 @@
 // ჩეკლისტები: დროის/თარიღის დამხმარეები, უფლებები (სერვერზე), ეგზემპლარების „ზარმაცი“ შექმნა და ჩატვირთვა.
 import { HttpError, forbidden } from './db.js';
 import { removeMediaRows } from './media.js';
+import { SHOP } from './perm.js';
 
 export const ALL_ROLES = ['owner', 'manager', 'florist', 'courier'];
 export const MAX_ITEMS = 30, MAX_ITEM_PHOTOS = 10;
@@ -30,8 +31,6 @@ export function parseTemplate(b) {
   const name = String(b?.name ?? '').trim().replace(/\s+/g, ' ');
   if (!name) throw new HttpError(400, 'ჩაწერეთ ჩეკლისტის სახელი.');
   if (name.length > 60) throw new HttpError(400, 'სახელი ძალიან გრძელია (მაქსიმუმ 60 სიმბოლო).');
-  const shop = b?.shop;
-  if (!['mono', 'friends', 'both'].includes(shop)) throw new HttpError(400, 'აირჩიეთ მაღაზია.');
   const days = Array.isArray(b?.weekdays) ? b.weekdays.map(Number) : String(b?.weekdays ?? '').split('').map(Number);
   if (!days.length || days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw new HttpError(400, 'აირჩიეთ კვირის დღეები.');
   const weekdays = [...new Set(days)].sort().join('');
@@ -47,10 +46,10 @@ export function parseTemplate(b) {
     if (text.length > 120) throw new HttpError(400, 'პუნქტი ძალიან გრძელია (მაქსიმუმ 120 სიმბოლო).');
     return { text, photoRequired: it?.photoRequired ? 1 : 0 };
   });
-  return { name, shop, weekdays, startTime, dueTime, roles: ALL_ROLES.filter(r => roles.includes(r)).join(','), active: has(b, 'active') ? (b.active ? 1 : 0) : 1, items };
+  return { name, shop: 'both', weekdays, startTime, dueTime, roles: ALL_ROLES.filter(r => roles.includes(r)).join(','), active: has(b, 'active') ? (b.active ? 1 : 0) : 1, items };
 }
 
-// ეგზემპლარების „ზარმაცი“ შექმნა: აქტიური შაბლონები, რომლებიც ამ კვირის დღეს ეხება; თითო მაღაზიაზე ერთი (UNIQUE). უკვე არსებულს არ ეხება.
+// ეგზემპლარების „ზარმაცი“ შექმნა: აქტიური შაბლონები, რომლებიც ამ კვირის დღეს ეხება; დღეში თითო (UNIQUE). უკვე არსებულს არ ეხება.
 export async function ensureRuns(db, date) {
   const [t, r] = await db.batch([
     db.prepare(`SELECT t.id, t.name, t.shop, t.start_time, t.due_time, t.roles FROM checklist_templates t WHERE t.active = 1 AND instr(t.weekdays, ?) > 0 AND EXISTS (SELECT 1 FROM checklist_items i WHERE i.template_id = t.id)`).bind(String(weekdayOf(date))),
@@ -58,7 +57,8 @@ export async function ensureRuns(db, date) {
   ]);
   const have = new Set(r.results.map(x => `${x.template_id}:${x.shop}`));
   const stmts = [];
-  for (const tp of t.results) for (const shop of tp.shop === 'both' ? ['mono', 'friends'] : [tp.shop]) {
+  for (const tp of t.results) {
+    const shop = SHOP;
     if (have.has(`${tp.id}:${shop}`)) continue;
     stmts.push(db.prepare(`INSERT OR IGNORE INTO checklist_runs (template_id, date, shop, name, start_time, due_time, roles) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(tp.id, date, shop, tp.name, tp.start_time, tp.due_time, tp.roles));
     // პუნქტების ასლი — მხოლოდ თუ ეგზემპლარს ჯერ პუნქტები არ აქვს (ერთდროული მოთხოვნების დროს არ გაორმაგდება)
@@ -69,6 +69,8 @@ export async function ensureRuns(db, date) {
 
 const iso = v => v ? String(v).replace(' ', 'T') + 'Z' : null;
 export const itemOut = (i, photos = []) => ({ id: i.id, text: i.text, photoRequired: !!i.photo_required, checked: !!i.checked, byId: i.checked_by ?? null, by: i.by_name ?? null, at: iso(i.checked_at), photos });
+// ადრე ყოველი ჩეკლისტი ორჯერ იქმნებოდა (ორი მაღაზია): მეორე, ხელუხლებელი ასლი აღარ ჩანს; თუ რამე მონიშნულია — რჩება
+export const RUN_VISIBLE = `(r.shop = '${SHOP}' OR EXISTS (SELECT 1 FROM checklist_run_items v WHERE v.run_id = r.id AND v.checked = 1))`;
 export const RUN_COLS = `r.id, r.template_id, r.date, r.shop, r.name, r.start_time, r.due_time, r.roles`;
 const runOut = (r, items) => ({ id: r.id, templateId: r.template_id ?? null, date: r.date, shop: r.shop, name: r.name, start: r.start_time ?? null, due: r.due_time ?? null, roles: String(r.roles).split(','),
   items, total: items.length, done: items.filter(i => i.checked).length });
@@ -89,7 +91,7 @@ async function loadWhere(db, where, binds) {
 // დღის ჩეკლისტები მომხმარებლისთვის (create = true → ზარმაცი შექმნა; მხოლოდ დღევანდელ ± 1 დღეზე)
 export async function loadDay(db, user, date, create = true) {
   if (create && nearToday(date)) await ensureRuns(db, date);
-  return (await loadWhere(db, 'r.date = ?', [date])).filter(x => canSee(user, x.row)).map(x => x.out);
+  return (await loadWhere(db, `r.date = ? AND ${RUN_VISIBLE}`, [date])).filter(x => canSee(user, x.row)).map(x => x.out);
 }
 // ერთი ეგზემპლარი ჟურნალით (ვინ რა დროს მონიშნა/მოხსნა)
 export async function loadRunDetail(db, user, id) {

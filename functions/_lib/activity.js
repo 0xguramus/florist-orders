@@ -7,7 +7,6 @@ import { isDate, tbilisiToday } from './checklists.js';
 import { STATUS_KA } from './orders.js';
 
 export const DAY_LIMIT = 500;
-const SHOP = { mono: 'Mono Flowers', friends: 'Friends Flower Shop' };
 const iso = v => v ? String(v).replace(' ', 'T') + 'Z' : null;
 const short = (s, n = 120) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
@@ -48,15 +47,15 @@ function describe(r) {
         : order(`შეკვეთა ${no}: ${STATUS_KA[r.a] || r.a} → ${STATUS_KA[r.b] || r.b}`);
     case 'order_assignee': return order(`შეკვეთა ${no}: შემსრულებელი`, `${r.a || '—'} → ${r.b || 'არავინ'}`);
     case 'order_due': return order(`შეკვეთა ${no}: მიტანის დრო შეიცვალა`);
-    case 'order_shop': return order(`შეკვეთა ${no}: მაღაზია`, `${SHOP[r.a] || '—'} → ${SHOP[r.b] || '—'}`);
+    case 'order_shop': return order(`შეკვეთა ${no}: მაღაზია`, '');
     case 'order_paid': return order(`შეკვეთა ${no}: ${paidKa(r.b)}`);
     case 'task_created': return { text: 'შექმნა დავალება', detail: short(r.a), link: `task:${r.ref}` };
     case 'task_done': return { text: 'შეასრულა დავალება', detail: short(r.a), link: `task:${r.ref}` };
     case 'task_comment': return { text: `კომენტარი: „${short(r.a, 60)}“`, detail: short(r.b) || '📷 ფოტო', link: `task:${r.ref}` };
     case 'writeoff': return { text: `ჩამოწერა (${WO_REASON[r.a] || r.a})`, detail: short(r.b), link: null };
-    case 'checklist_check': return { text: `ჩეკლისტი „${short(r.a, 40)}“`, detail: `✓ ${short(r.b)}${SHOP[r.c] ? ` · ${SHOP[r.c]}` : ''}`, link: null };
-    case 'checklist_uncheck': return { text: `ჩეკლისტი „${short(r.a, 40)}“`, detail: `მოხსნა: ${short(r.b)}${SHOP[r.c] ? ` · ${SHOP[r.c]}` : ''}`, link: null };
-    case 'shift': return { text: `ცვლა: ${r.a || '—'}`, detail: `${r.b}${SHOP[r.c] ? ` · ${SHOP[r.c]}` : ''}`, link: null };
+    case 'checklist_check': return { text: `ჩეკლისტი „${short(r.a, 40)}“`, detail: `✓ ${short(r.b)}`, link: null };
+    case 'checklist_uncheck': return { text: `ჩეკლისტი „${short(r.a, 40)}“`, detail: `მოხსნა: ${short(r.b)}`, link: null };
+    case 'shift': return { text: `ცვლა: ${r.a || '—'}`, detail: `${r.b}`, link: null };
     default: return { text: r.kind, detail: '', link: null };
   }
 }
