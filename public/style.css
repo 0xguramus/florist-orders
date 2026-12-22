@@ -958,6 +958,7 @@ body:is([data-view=today],[data-view=orders],[data-view=board]) #toast{bottom:ca
 .more-list{gap:16px}
 .more-g h4{margin:0 2px 8px;font-size:13px;font-weight:600;color:var(--mu)}
 .more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.more-list .more-grid button{gap:10px;padding:10px;min-height:54px;font-size:13.5px;line-height:1.25}
+.more-list .more-grid button{gap:8px;padding:8px;min-height:54px;font-size:12.6px;line-height:1.25}
+.more-grid .ic{width:18px;height:18px}
 .more-list .more-grid button span{min-width:0;overflow-wrap:anywhere}
 .order .card-a{flex-wrap:wrap}
