@@ -94,3 +94,11 @@ test('moving the delivery time drops an old window end; paid via PATCH goes to h
   assert.equal(paid[0].from, '1');
   assert.equal(paid[0].to, '0');
 });
+
+test('courier can close a ready pickup order without the shipped step', async () => {
+  const t = await makeApp(); const owner = await t.user('owner'), courier = await t.user('courier');
+  const fl = (await t.call(owner, 'GET', '/api/flowers')).body; const id = (fl.flowers || fl)[0].id;
+  const made = await t.call(owner, 'POST', '/api/orders', { body: { date: '2026-12-22', items: [{ flowerId: id, qty: 3 }], status: 'ready', delivery: 'pickup' } });
+  const r = await t.call(courier, 'PATCH', `/api/orders/${made.body.order.id}`, { body: { status: 'delivered' } });
+  assert.equal(r.status, 200); assert.equal(r.body.order.status, 'delivered');
+});
