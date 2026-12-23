@@ -82,7 +82,9 @@ const COLUMNS = [['orders', 'created_by', U], ['orders', 'updated_by', U], ['wri
   // v12: შეკვეთის სრული ბარათი — მომხმარებელი, მიმღები, მიტანა/თვითგატანა, მისამართი, მიტანის ფანჯრის დასასრული, გადახდა (NULL = უცნობი, ძველი შეკვეთები), ბარათის ტექსტი
   ['orders', 'customer_name', `TEXT NOT NULL DEFAULT ''`], ['orders', 'customer_phone', `TEXT NOT NULL DEFAULT ''`], ['orders', 'recipient_name', `TEXT NOT NULL DEFAULT ''`],
   ['orders', 'recipient_phone', `TEXT NOT NULL DEFAULT ''`], ['orders', 'delivery', 'TEXT'], ['orders', 'address', `TEXT NOT NULL DEFAULT ''`], ['orders', 'due_end', 'TEXT'],
-  ['orders', 'paid', 'INTEGER'], ['orders', 'card_text', `TEXT NOT NULL DEFAULT ''`]];
+  ['orders', 'paid', 'INTEGER'], ['orders', 'card_text', `TEXT NOT NULL DEFAULT ''`],
+  // v15: ყვავილის შესაბამისი პროდუქტი FlowApp-ში (იხ. _lib/stock.js)
+  ['flowers', 'stock_id', 'TEXT']];
 async function addColumns(db) {
   for (const [table, col, def] of COLUMNS) {
     const has = await db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).bind(col).first();
@@ -133,7 +135,7 @@ async function seedShiftPresets(db) {
 }
 
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '14';
+export const SCHEMA_VERSION = '15';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {

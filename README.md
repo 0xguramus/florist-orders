@@ -16,11 +16,20 @@ This section describes the app as it works now. The phase and part sections furt
 - **Accounts without a password.** The owner can add a florist with a name and a username only (`pw_hash = 'none'`). Nobody can sign in to such an account until the owner sets a password on „თანამშრომლები“ with „პაროლის დაყენება“.
 - **Chat** has one channel, „მთელი გუნდი“, and one conversation per sale. Messages in the former shop channels stay in the database.
 - **Automations**: when a sale is recorded or its state changes, notify somebody or create a task.
-- No schema change: still v14.
+- The simplification itself changed no schema; the stock link below added one nullable column (v15).
+
+### Stock from FlowApp (read only, schema v15)
+- **What the florist sees**: in the sale form the flower list starts with „მარაგშია“ and a quantity next to each name, then what has run out, then flowers FlowApp does not track. Under each row: how much is in stock, and a warning when a new sale asks for more. It never blocks saving. Pre-orders and edits get no warning.
+- **Where it comes from**: a second D1 binding, `STOCK_DB`, pointing at FlowApp's database (Pages project settings, **production only**; no secret). `functions/_lib/stock.js` is the only file that uses it, with one fixed `SELECT`; `tests/stock.test.js` checks that. D1 has no read-only bindings, so keep it that way: nothing here may write to FlowApp.
+- **Same number as FlowApp**: live batches (`qty_remaining_x10`) minus allocations marked `estimated`, active flowers and greenery only. If FlowApp changes how it computes stock, change `STOCK_SQL` too. Costs and prices are not read at all.
+- **Freshness**: `GET /api/stock` reads FlowApp directly, with no cache. The form asks when it opens and once a minute while it stays open, and shows the time.
+- **FlowApp down** (error or no answer in 4 s → 503): the form keeps the last numbers with their time and says so; sales save as usual. **No binding** → `connected: false` and the app does not mention stock.
+- **Matching**: `flowers.stock_id` = FlowApp product id set by the owner in „ყვავილების სია“, `''` = deliberately none, NULL = matched by name (flags and common English names are translated; only an unambiguous pair counts). A FlowApp flower with no match appears under its own name and joins the list when somebody picks it.
+- A sale recorded here does **not** reduce FlowApp's stock.
 
 ## Cloudflare Pages settings
 - Framework preset: None · Build command: *(empty)* · Build output directory: `public` · Root directory: *(empty)*
-- Bindings: D1 database → variable name `DB`; R2 bucket `florist-orders-media` → variable name `MEDIA` (production and preview)
+- Bindings: D1 database → variable name `DB`; R2 bucket `florist-orders-media` → variable name `MEDIA` (production and preview); FlowApp's D1 database → variable name `STOCK_DB` (production only, read only)
 - Variables (secret): `SESSION_SECRET` (32+ random bytes) and `APP_PASSWORD` (only the *initial* owner password: read once by the v6 migration, never used for login afterwards; the owner can change their password in the app)
 - Compatibility date: 2025-10-01 or later
 
