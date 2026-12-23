@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS flowers (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   name       TEXT    NOT NULL UNIQUE,
   active     INTEGER NOT NULL DEFAULT 1,          -- 0 = removed from the list, kept for old orders
+  stock_id   TEXT,                                -- FlowApp product id; '' = not linked on purpose; NULL = matched by name
   created_at TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 

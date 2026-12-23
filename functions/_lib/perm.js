@@ -24,6 +24,7 @@ const RULES = [
   ['GET', /^\/api\/bootstrap$/, ALL],
 
   ['GET', /^\/api\/flowers$/, ALL],
+  ['GET', /^\/api\/stock$/, ALL],                                      // FlowApp-ის მარაგი: მხოლოდ სახელი და რაოდენობა
   ['POST', /^\/api\/flowers$/, ALL],
   ['PUT', /^\/api\/flowers\/[^/]+$/, OWNER],
   ['DELETE', /^\/api\/flowers\/[^/]+$/, OWNER],
