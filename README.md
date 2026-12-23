@@ -197,3 +197,11 @@ This section replaces what the older sections above say about tabs, „დღე
 
 ## No page zoom on phones
 Three layers, because iOS treats them differently: the viewport limit (`maximum-scale=1, user-scalable=no`) works in the Home Screen app and stops the zoom on focusing a field, but Safari ignores it for a pinch; `touch-action: pan-x pan-y` on every element stops pinch and double tap while scrolling keeps working; `gesturestart` is cancelled as a fallback. Fields are at least 16 px. An opened task, checklist or chat photo has its own pinch and drag.
+
+## Everyday polish (no schema or API change)
+- **Quantity without the keyboard**: tapping a flower adds it and shows 2, 3, 5, 10, 15, 20 under it (`QUICK`); holding − or + repeats. Tapping the number still opens the keyboard.
+- **Keyboard**: `--kb` is how much the on-screen keyboard covers (from `visualViewport`); the save bar, chat box and dialogs stay above it. Return in a sale or write-off field closes the keyboard and does not save.
+- **Dialogs** rise from the bottom on phones; the title with the close button and the action row stay in view.
+- **Undo**: after „გაიყიდა“ or „გაუქმება“ the message has a „დაბრუნება“ button for six seconds. Messages shown while a dialog is open appear inside it, otherwise the backdrop would cover them.
+- **States**: one line when there is no internet, one line when an unfinished sale is reopened, „ფასი არ წერია“ on a sale without a price. Leaving an edit returns to the same place in the list.
+- Small grey text has a contrast of at least 4.5:1 in both themes (tested), and touch targets are 44 px. The login page no longer fills in a user name on a new device.
