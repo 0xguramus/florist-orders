@@ -108,7 +108,7 @@ const flowerName = id => db.flowers.find(f => sameId(f.id, id))?.name;
 const CACHE_KEY = 'ft:data:v1';
 function saveCache() {
   if (!booted) return;
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, orders: db.orders, writeoffs: db.writeoffs, team: db.team, tasks: db.tasks, checklists: db.cl, shifts: db.shifts })); } catch {}
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, flowapp: db.flowapp, orders: db.orders, writeoffs: db.writeoffs, team: db.team, tasks: db.tasks, checklists: db.cl, shifts: db.shifts })); } catch {}
 }
 function loadCache() {
   try {
@@ -118,7 +118,7 @@ function loadCache() {
   return null;
 }
 function clearCache() { try { localStorage.removeItem(CACHE_KEY); } catch {} }
-function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; db.cl = d.checklists || { date: null, runs: [] }; db.shifts = d.shifts || { date: null, today: [] }; }
+function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.flowapp = !!d.flowapp; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; db.cl = d.checklists || { date: null, runs: [] }; db.shifts = d.shifts || { date: null, today: [] }; }
 
 // ერთი მოთხოვნა (/api/bootstrap) ყველაფრისთვის; შედეგი მხოლოდ მაშინ ვრცელდება, თუ შუალედში ლოკალური ცვლილება არ მომხდარა
 let lastSync = 0, syncing = null;
@@ -213,7 +213,7 @@ function show(view) {
   renderCurrent(); // მეხსიერებიდან, მყისიერად
   if (view === 'media') { MEDIA.err = false; if (MEDIA.loaded && Date.now() - MEDIA.at > 120000) loadMedia(true); }
   window.scrollTo(0, 0);
-  maybeSync(); if (view === 'new') loadStock();
+  maybeSync(); if (usesStock(view)) loadStock();
 }
 $$('.tab').forEach(t => t.addEventListener('click', () => {
   if (t.dataset.view === 'chat' && CHAT.cur) { chatClearComposer(); CHAT.cur = null; loadChatList(); }
@@ -236,20 +236,21 @@ function toast(msg) {
 /* ---------- ფორმა ---------- */
 let editingId = null, fMode = 'sold';
 
-/* ---------- FlowApp-ის მარაგი (მხოლოდ წაკითხვა) ----------
-   იტვირთება გაყიდვის ფორმის გახსნისას და ყოველ წუთში, სანამ ფორმა ღიაა. items — რა არის მარაგში, links — რომელი ყვავილი რომელ პროდუქტს შეესაბამება.
-   თუ FlowApp არ პასუხობს, ბოლო რიცხვები თავის საათთან ერთად რჩება; გაყიდვის ჩაწერას ეს არ აჩერებს. */
-const STOCK = { on: false, items: [], links: {}, at: 0, tried: 0, err: false, busy: false };
-const stockItem = pid => STOCK.items.find(p => p.id === pid);
-const stockOf = fid => STOCK.on && fid ? stockItem(STOCK.links[fid]) : undefined;
-const qtyKa = p => `${p.qty} ${esc(p.unit)}`;
+/* ---------- FlowApp-ის ყვავილები და მარაგი (მხოლოდ წაკითხვა) ----------
+   ასარჩევი სია FlowApp-იდან მოდის: რაც იქ დაემატება, აქაც თავისით ჩნდება. იტვირთება გაყიდვის ან ჩამოწერის ფორმის გახსნისას და ყოველ წუთში, სანამ ფორმა ღიაა.
+   თუ FlowApp არ პასუხობს, ბოლო სია და რიცხვები თავის საათთან ერთად რჩება; ჩაწერას ეს არ აჩერებს. */
+const STOCK = { on: false, by: new Map(), bouquets: [], at: 0, tried: 0, err: false, busy: false };
+const stockOf = fid => STOCK.by.get(Number(fid));
 async function loadStock(maxAge = 20000) {
   if (!ME || STOCK.busy || Date.now() - STOCK.tried < maxAge) return;
   STOCK.busy = true; STOCK.tried = Date.now();
   try {
     const r = await apiRaw('stock', 'GET');
     STOCK.err = false; STOCK.on = r.connected;
-    if (r.connected) { STOCK.items = r.items; STOCK.links = r.links; STOCK.at = Date.parse(r.at); }
+    if (r.connected) {
+      STOCK.by = new Map(r.items.map(p => [p.flowerId, p])); STOCK.bouquets = r.bouquets; STOCK.at = Date.parse(r.at);
+      db.flowers = r.items.map(p => ({ id: p.flowerId, name: p.name })); saveCache();
+    }
   } catch { STOCK.err = true; }
   STOCK.busy = false;
   refreshSelects(); renderStock();
@@ -268,17 +269,19 @@ function renderStock() {
     h.textContent = !p ? '' : over ? (p.qty ? `მარაგში მხოლოდ ${p.qty} ${p.unit}ა` : 'მარაგში აღარ არის') : p.qty ? `მარაგშია ${p.qty} ${p.unit}` : 'მარაგში აღარ არის';
   });
 }
-setInterval(() => { if (document.body.dataset.view === 'new' && !document.hidden) loadStock(55000); }, 15000);
+const usesStock = v => v === 'new' || v === 'writeoff';
+setInterval(() => { if (usesStock(document.body.dataset.view) && !document.hidden) loadStock(55000); }, 15000);
 
-function flowerOptions(selected, stock = false) {
-  const opt = (f, q) => `<option value="${f.id}"${sameId(f.id, selected) ? ' selected' : ''}>${esc(f.name)}${q == null ? '' : ` · ${q}`}</option>`;
-  const wrap = body => `<option value="">ყვავილი…</option>${body}<option value="__new">＋ ახალი ყვავილი…</option>`;
-  if (!stock || !STOCK.on) return wrap(db.flowers.map(f => opt(f)).join(''));
-  // ჯერ ის, რაც მარაგშია; FlowApp-ის ყვავილი, რომელიც ჩვენს სიაში ჯერ არ არის, თავისი სახელით ჩანს და არჩევისას დაემატება
-  const used = new Set(db.flowers.map(f => STOCK.links[f.id])), group = (label, list) => list.length ? `<optgroup label="${label}">${list.join('')}</optgroup>` : '';
-  const has = db.flowers.filter(f => stockOf(f.id)?.qty > 0), none = db.flowers.filter(f => stockOf(f.id)?.qty === 0), rest = db.flowers.filter(f => !stockOf(f.id));
-  return wrap(group('მარაგშია', [...has.map(f => opt(f, stockOf(f.id).qty)), ...STOCK.items.filter(p => p.qty > 0 && !used.has(p.id)).map(p => `<option value="fa:${esc(p.id)}">${esc(p.name)} · ${p.qty}</option>`)])
-    + group('მარაგში აღარ არის', none.map(f => opt(f))) + group('სხვა ყვავილები', rest.map(f => opt(f))));
+const keepOption = (id, name) => `<option value="${esc(id)}" selected data-name="${esc(name || '')}">${esc(name || '')}</option>`;
+function flowerOptions(selected, sale = false) {
+  const opt = f => { const q = stockOf(f.id)?.qty; return `<option value="${f.id}" data-name="${esc(f.name)}"${sameId(f.id, selected) ? ' selected' : ''}>${esc(f.name)}${q > 0 ? ` · ${q}` : ''}</option>`; };
+  const wrap = body => `<option value="">ყვავილი…</option>${body}${db.flowapp ? '' : '<option value="__new">＋ ახალი ყვავილი…</option>'}`;
+  if (!STOCK.on) return wrap(db.flowers.map(opt).join(''));
+  // როგორც FlowApp-ის გაყიდვის ფორმაში: ჯერ ის, რაც მარაგშია, მერე დანარჩენი აქტიური ყვავილი და თაიგულები
+  const group = (label, list) => list.length ? `<optgroup label="${label}">${list.join('')}</optgroup>` : '';
+  const has = db.flowers.filter(f => stockOf(f.id)?.qty > 0).sort((a, b) => stockOf(b.id).qty - stockOf(a.id).qty), none = db.flowers.filter(f => !(stockOf(f.id)?.qty > 0));
+  return wrap(group('მარაგშია', has.map(opt)) + group('მარაგში არ არის', none.map(opt))
+    + (sale ? group('თაიგულები', STOCK.bouquets.map(b => `<option value="bq:${esc(b.id)}">${esc(b.name)}</option>`)) : ''));
 }
 // box: მწკრივების კონტეინერი (#rows — გაყიდვა, #w-rows — ჩამოწერა)
 const totalFor = box => box.id === 'w-rows' ? updateWoTotal : updateTotal;
@@ -286,10 +289,10 @@ function addRow(flowerId = '', qty = 1, fallbackName = '', box = $('#rows')) {
   const upd = totalFor(box);
   const row = document.createElement('div');
   row.className = 'row';
-  const stock = box.id === 'rows';
-  let opts = flowerOptions(flowerId, stock);
+  const sale = box.id === 'rows';
+  let opts = flowerOptions(flowerId, sale);
   // წაშლილი ყვავილი ძველ გაყიდვაში — სახელი შევინარჩუნოთ
-  if (flowerId && !flowerName(flowerId)) opts = `<option value="${esc(flowerId)}" selected data-name="${esc(fallbackName)}">${esc(fallbackName)}</option>` + opts;
+  if (flowerId && !flowerName(flowerId)) opts = keepOption(flowerId, fallbackName) + opts;
   row.innerHTML = `
     <select aria-label="ყვავილი">${opts}</select>
     <div class="stepper">
@@ -297,7 +300,7 @@ function addRow(flowerId = '', qty = 1, fallbackName = '', box = $('#rows')) {
       <input type="number" inputmode="numeric" min="1" value="${qty}" aria-label="რაოდენობა">
       <button type="button" class="inc" aria-label="გაზრდა"><svg class="ic"><use href="#i-plus"/></svg></button>
     </div>
-    <button type="button" class="rm" aria-label="წაშლა"><svg class="ic"><use href="#i-x"/></svg></button>${stock ? '<small class="st-hint" hidden></small>' : ''}`;
+    <button type="button" class="rm" aria-label="წაშლა"><svg class="ic"><use href="#i-x"/></svg></button>${sale ? '<small class="st-hint" hidden></small>' : ''}`;
   const sel = $('select', row), q = $('input', row);
   sel.addEventListener('change', async () => {
     if (sel.value === '__new') {
@@ -307,12 +310,13 @@ function addRow(flowerId = '', qty = 1, fallbackName = '', box = $('#rows')) {
         try { const f = await addFlower(name); refreshSelects(); sel.value = String(f.id); }
         catch (e) { toast(e.message); }
       }
-    } else if (sel.value.startsWith('fa:')) {
-      const p = stockItem(sel.value.slice(3));
+    } else if (sel.value.startsWith('bq:')) {
+      // თაიგული თავის ყვავილებად იშლება (რაოდენობის შეცვლა შეიძლება), სახელი კი შენიშვნაში იწერება
+      const b = STOCK.bouquets.find(x => x.id === sel.value.slice(3)), note = $('#f-note');
       sel.value = '';
-      if (p) {
-        try { const f = await addFlower(p.name, p.id); STOCK.links[f.id] = p.id; refreshSelects(); sel.value = String(f.id); }
-        catch (e) { toast(e.message); }
+      if (b) {
+        b.items.forEach(it => addRow(it.flowerId, it.qty)); row.remove();
+        note.value = [note.value.trim(), b.name].filter(Boolean).join(', ').slice(0, 500);
       }
     }
     upd();
@@ -327,8 +331,10 @@ function addRow(flowerId = '', qty = 1, fallbackName = '', box = $('#rows')) {
 function refreshSelects() {
   $$('#rows select, #w-rows select').forEach(sel => {
     if (sel === document.activeElement && sel.value === '') return;   // სია შეიძლება ახლა ღიაა: არჩევისას ხელს ნუ შევუშლით
-    const v = sel.value, keep = sel.querySelector('option[data-name]');
-    sel.innerHTML = (keep ? keep.outerHTML : '') + flowerOptions(v, !!sel.closest('#rows'));
+    const v = sel.value, cur = sel.selectedOptions[0]?.dataset.name;
+    sel.innerHTML = flowerOptions(v, !!sel.closest('#rows'));
+    // უკვე არჩეული ყვავილი სიიდან რომ გაქრეს (ძველი გაყიდვა ან FlowApp-ში გათიშული), არჩევანი მაინც რჩება
+    if (v && !flowerName(v)) sel.insertAdjacentHTML('afterbegin', keepOption(v, cur));
     sel.value = v;
   });
 }
@@ -477,10 +483,10 @@ $('#order-form').addEventListener('submit', async e => {
 });
 
 /* ---------- ყვავილების სია ---------- */
-async function addFlower(name, stockId) {
+async function addFlower(name) {
   const existing = db.flowers.find(f => f.name.toLowerCase() === name.toLowerCase());
   if (existing) return existing;
-  const { flower } = await api('flowers', { method: 'POST', body: stockId ? { name, stockId } : { name } });
+  const { flower } = await api('flowers', { method: 'POST', body: { name } });
   if (!db.flowers.some(f => sameId(f.id, flower.id))) db.flowers.push(flower);
   return flower;
 }
@@ -490,22 +496,10 @@ function renderFlowerList() {
     <li data-id="${f.id}">
       <input type="text" value="${esc(f.name)}" aria-label="ყვავილის სახელი"${manage ? '' : ' readonly'}>
       ${manage ? '<button type="button" class="rm" aria-label="წაშლა"><svg class="ic"><use href="#i-trash"/></svg></button>' : ''}
-      ${manage && STOCK.on ? `<select class="fl-st" aria-label="FlowApp-ის ყვავილი"><option value="">FlowApp-ში არ არის</option>${STOCK.items.map(p => `<option value="${esc(p.id)}"${STOCK.links[f.id] === p.id ? ' selected' : ''}>${esc(p.name)} · ${p.qty}</option>`).join('')}</select>` : ''}
     </li>`).join('') || '<li class="meta">სია ცარიელია.</li>';
-  $('#fl-stock').hidden = !(manage && STOCK.on);
   $$('#flower-list li[data-id]').forEach(li => {
     const id = li.dataset.id;
     if (!manage) return;
-    $('.fl-st', li)?.addEventListener('change', async e => {
-      const s = e.target, was = STOCK.links[id];
-      s.disabled = true;
-      try {
-        await api(`flowers/${id}`, { method: 'PUT', body: { stockId: s.value } });
-        if (s.value) STOCK.links[id] = s.value; else delete STOCK.links[id];
-        refreshSelects(); renderStock(); toast('შენახულია.');
-      } catch (err) { s.value = was || ''; toast(err.message); }
-      s.disabled = false;
-    });
     $('input', li).addEventListener('change', async e => {
       const inp = e.target, name = inp.value.trim(), f = db.flowers.find(x => sameId(x.id, id));
       if (!f) return;
@@ -543,7 +537,8 @@ $('#new-flower').addEventListener('keydown', e => { if (e.key === 'Enter') { e.p
 const fmtDay = v => { const d = dayDate(v); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 const orderTitle = o => o.number == null ? `გაყიდვა, ${fmtDay(o.date)}` : `გაყიდვა №${o.number}`;
 const empty = (emoji, text) => `<div class="empty"><div class="empty-ic" aria-hidden="true">${emoji}</div><p>${text}</p></div>`;
-const itemsLine = (o, n = 3) => o.items.slice(0, n).map(i => `${esc(flowerName(i.flowerId) || i.name)} <b>×${i.qty}</b>`).join(' · ') + (o.items.length > n ? ` <span class="more">+${o.items.length - n}</span>` : '');
+// ჩანაწერში ყვავილს ის სახელი აქვს, რომლითაც ჩაიწერა
+const itemsLine = (o, n = 3) => o.items.slice(0, n).map(i => `${esc(i.name)} <b>×${i.qty}</b>`).join(' · ') + (o.items.length > n ? ` <span class="more">+${o.items.length - n}</span>` : '');
 const isLate = x => !!x.dueAt && Date.parse(x.dueEnd || x.dueAt) < Date.now();
 const isLateO = o => !isFinal(o.status) && isLate(o);
 const sumOf = list => list.reduce((t, o) => t + (o.price || 0), 0);
@@ -580,7 +575,7 @@ function orderMatches(o, q) {
   const t = q.toLowerCase(), digits = q.replace(/\D/g, '');
   if (o.number != null && String(o.number).includes(q)) return true;
   if (digits.length >= 3 && [o.customerPhone, o.recipientPhone].some(p => String(p || '').replace(/\D/g, '').includes(digits))) return true;
-  return [o.customerName, o.recipientName, o.address, o.note, o.cardText, ...o.items.map(i => flowerName(i.flowerId) || i.name)].some(v => v && String(v).toLowerCase().includes(t));
+  return [o.customerName, o.recipientName, o.address, o.note, o.cardText, ...o.items.map(i => i.name)].some(v => v && String(v).toLowerCase().includes(t));
 }
 const OL_PAGE = 60;
 const OL = { tab: 'sold', shown: OL_PAGE };
@@ -684,7 +679,7 @@ function renderWriteOffs() {
         <div class="price neg">−${stems} ღერო</div>
       </div>
       <div class="meta"><span><svg class="ic"><use href="#i-cal"/></svg>${fmtDate(w.date)}</span>${whoLine(w)}</div>
-      <ul class="items">${w.items.map(i => `<li>${esc(flowerName(i.flowerId) || i.name)}<b>${i.qty}</b></li>`).join('')}</ul>
+      <ul class="items">${w.items.map(i => `<li>${esc(i.name)}<b>${i.qty}</b></li>`).join('')}</ul>
       ${w.note ? `<div class="note"><svg class="ic"><use href="#i-note"/></svg><span>${esc(w.note)}</span></div>` : ''}
       ${can.del(w) ? `<div class="card-a">
         <button class="btn danger sm" data-wdel="${w.id}"><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button>
@@ -832,7 +827,7 @@ function renderOrderDialog() {
   $('#od-body').innerHTML = `
     <div class="od-top">${statusPill(o.status)}${open ? dueChip(o) : ''}${o.price != null && o.price !== '' ? `<span class="price-s">${money(o.price)}</span>` : ''}</div>
     <div class="meta"><span><svg class="ic"><use href="#i-cal"/></svg>${fmtDate(o.date)}</span><span class="stems">${stemsOf(o)} ღერო</span>${whoLine(o)}</div>
-    <ul class="items">${o.items.map(i => `<li>${esc(flowerName(i.flowerId) || i.name)}<b>${i.qty}</b></li>`).join('')}</ul>
+    <ul class="items">${o.items.map(i => `<li>${esc(i.name)}<b>${i.qty}</b></li>`).join('')}</ul>
     ${o.note ? `<div class="note"><svg class="ic"><use href="#i-note"/></svg><span>${esc(o.note)}</span></div>` : ''}
     ${orderDetails(o)}
     ${acts ? `<div class="td-actions">${acts}</div>` : ''}
@@ -1196,7 +1191,7 @@ $('#task-form').addEventListener('submit', async e => {
 function flowerTotals(records) {
   const totals = new Map();
   records.forEach(o => o.items.forEach(i => {
-    const name = flowerName(i.flowerId) || i.name;
+    const name = i.name;
     totals.set(name, (totals.get(name) || 0) + i.qty);
   }));
   return [...totals].sort((a, b) => b[1] - a[1]);
@@ -1246,7 +1241,7 @@ $('#btn-csv').onclick = () => {
   [...list].sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || dayOf(a.date).localeCompare(dayOf(b.date))).forEach(o => {
     o.items.forEach((i, idx) => lines.push([
       o.number ?? '', dayOf(o.date),
-      flowerName(i.flowerId) || i.name, i.qty, idx === 0 ? (o.price ?? '') : '', idx === 0 ? o.note : '', idx === 0 ? statusKa(o.status) : '',
+      i.name, i.qty, idx === 0 ? (o.price ?? '') : '', idx === 0 ? o.note : '', idx === 0 ? statusKa(o.status) : '',
       ...(idx === 0 ? [paidKa(o.paid), o.customerName, o.customerPhone, o.recipientName, o.recipientPhone, o.address, o.cbn || ''] : ['', '', '', '', '', '', '']),
     ].map(cell).join(',')));
   });
@@ -1625,6 +1620,7 @@ function applyRole() {
   $('#btn-account').title = ME.name;
   $('#btn-acct-staff').hidden = !can.users;
   updateTaskBadge();
+  $('#btn-flowers').hidden = db.flowapp;   // სია FlowApp-იდან მოდის: დამატება და გადარქმევა იქ ხდება
   $('#order-form').hidden = !can.write; $('#fab-new').hidden = !can.write;
   const cur = document.body.dataset.view;
   if ((cur === 'staff' && !can.users) || (cur === 'media' && !can.media) || ((cur === 'writeoff' || cur === 'summary') && !can.writeoffs) || (cur === 'dash' && !isOwner())) show('orders');

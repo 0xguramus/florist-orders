@@ -18,14 +18,15 @@ This section describes the app as it works now. The phase and part sections furt
 - **Automations**: when a sale is recorded or its state changes, notify somebody or create a task.
 - The simplification itself changed no schema; the stock link below added one nullable column (v15).
 
-### Stock from FlowApp (read only, schema v15)
-- **What the florist sees**: in the sale form the flower list starts with „მარაგშია“ and a quantity next to each name, then what has run out, then flowers FlowApp does not track. Under each row: how much is in stock, and a warning when a new sale asks for more. It never blocks saving. Pre-orders and edits get no warning.
-- **Where it comes from**: a second D1 binding, `STOCK_DB`, pointing at FlowApp's database (Pages project settings, **production only**; no secret). `functions/_lib/stock.js` is the only file that uses it, with one fixed `SELECT`; `tests/stock.test.js` checks that. D1 has no read-only bindings, so keep it that way: nothing here may write to FlowApp.
-- **Same number as FlowApp**: live batches (`qty_remaining_x10`) minus allocations marked `estimated`, active flowers and greenery only. If FlowApp changes how it computes stock, change `STOCK_SQL` too. Costs and prices are not read at all.
-- **Freshness**: `GET /api/stock` reads FlowApp directly, with no cache. The form asks when it opens and once a minute while it stays open, and shows the time.
-- **FlowApp down** (error or no answer in 4 s → 503): the form keeps the last numbers with their time and says so; sales save as usual. **No binding** → `connected: false` and the app does not mention stock.
-- **Matching**: `flowers.stock_id` = FlowApp product id set by the owner in „ყვავილების სია“, `''` = deliberately none, NULL = matched by name (flags and common English names are translated; only an unambiguous pair counts). A FlowApp flower with no match appears under its own name and joins the list when somebody picks it.
-- A sale recorded here does **not** reduce FlowApp's stock.
+### Flowers and stock from FlowApp (read only, schema v15)
+- **FlowApp owns the flower list.** The sale and write-off forms offer exactly what FlowApp's own sale form offers: active positions except services, under FlowApp's names, in-stock first with quantities. Whatever is added, renamed or switched off there follows here by itself; there is nothing to map.
+- **How**: `GET /api/stock` reads FlowApp and `syncFlowers()` brings our `flowers` table in line. `flowers.stock_id` = FlowApp product id. Rows without it are our own list from before; they stay in the database for old records but are no longer offered. Adding, renaming and deleting flowers here answers 409 while FlowApp is connected.
+- **Old records keep the name they were saved with** (`order_items.flower_name`, `write_off_items.flower_name`).
+- **Bouquets** are listed last in the sale form. Picking one adds its flowers as ordinary rows and puts the bouquet's name in the note.
+- **Where it comes from**: a second D1 binding, `STOCK_DB`, pointing at FlowApp's database (Pages project settings, **production only**; no secret). `functions/_lib/stock.js` is the only file that reads it, with two fixed `SELECT`s; `tests/stock.test.js` checks that. D1 has no read-only bindings, so keep it that way: nothing here may write to FlowApp. Costs and prices are not read at all.
+- **Same number as FlowApp**: live batches (`qty_remaining_x10`) minus allocations marked `estimated`. If FlowApp changes how it computes stock, change `STOCK_SQL` too. A sale recorded here does **not** reduce FlowApp's stock.
+- **Freshness**: no cache. The forms ask when they open and once a minute while they stay open, and the sale form shows the time. A sale that asks for more than there is gets a warning, never a block; pre-orders and edits get none.
+- **FlowApp down** (error or no answer in 4 s → 503): the forms keep the last list and numbers with their time; records save as usual. **No binding** → `connected: false` and the app works with its own list.
 
 ## Cloudflare Pages settings
 - Framework preset: None · Build command: *(empty)* · Build output directory: `public` · Root directory: *(empty)*

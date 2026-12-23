@@ -359,7 +359,7 @@ export function cleanName(v) {
 // Everything the app needs, in ONE D1 round trip.
 export async function loadAll(db) {
   const res = await db.batch([
-    db.prepare('SELECT id, name FROM flowers WHERE active = 1 ORDER BY id'),
+    db.prepare('SELECT id, name, stock_id FROM flowers WHERE active = 1 ORDER BY id'),
     db.prepare(`${ORDER_SELECT} ORDER BY o.date DESC, o.number DESC, o.id DESC`),
     db.prepare('SELECT order_id, flower_id, flower_name, qty FROM order_items ORDER BY id'),
     db.prepare(`${WRITEOFF_SELECT} ORDER BY o.date DESC, o.id DESC`),

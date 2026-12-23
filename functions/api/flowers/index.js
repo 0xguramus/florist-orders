@@ -1,21 +1,22 @@
 import { handler, json, readJson, cleanName } from '../../_lib/db.js';
-import { parseStockId } from '../../_lib/stock.js';
+import { pickList, ownListOnly } from '../../_lib/stock.js';
 
 // GET /api/flowers — active flower list
 export const onRequestGet = handler(async ({ env }) => {
-  const { results } = await env.DB.prepare('SELECT id, name FROM flowers WHERE active = 1 ORDER BY id').all();
-  return json({ flowers: results });
+  const { results } = await env.DB.prepare('SELECT id, name, stock_id FROM flowers WHERE active = 1 ORDER BY id').all();
+  return json({ flowers: pickList(env, results) });
 });
 
-// POST /api/flowers {name, stockId?} — add (or re-activate a removed one with the same name). stockId links it to a FlowApp product.
+// POST /api/flowers — add (or re-activate a removed one with the same name). Refused while the list comes from FlowApp.
 export const onRequestPost = handler(async ({ request, env }) => {
-  const body = await readJson(request), name = cleanName(body?.name), stockId = parseStockId(body) || null;
+  ownListOnly(env);
+  const name = cleanName((await readJson(request))?.name);
   const db = env.DB;
   const existing = await db.prepare('SELECT id, name, active FROM flowers WHERE lower(name) = lower(?)').bind(name).first();
   if (existing) {
-    if (!existing.active || stockId) await db.prepare('UPDATE flowers SET active = 1, stock_id = COALESCE(?, stock_id) WHERE id = ?').bind(stockId, existing.id).run();
+    if (!existing.active) await db.prepare('UPDATE flowers SET active = 1 WHERE id = ?').bind(existing.id).run();
     return json({ flower: { id: existing.id, name: existing.name } });
   }
-  const flower = await db.prepare('INSERT INTO flowers (name, stock_id) VALUES (?, ?) RETURNING id, name').bind(name, stockId).first();
+  const flower = await db.prepare('INSERT INTO flowers (name) VALUES (?) RETURNING id, name').bind(name).first();
   return json({ flower }, 201);
 });
