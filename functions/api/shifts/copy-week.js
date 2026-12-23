@@ -14,7 +14,7 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
   const planned = [], skipped = [];
   for (const s of src) {
     const date = dayShift(dstFrom, Math.round((Date.parse(s.date + 'T00:00:00Z') - Date.parse(srcFrom + 'T00:00:00Z')) / 864e5));
-    const t = { userId: s.userId, shop: s.shop, date, start: s.start, end: s.end, note: s.note };
+    const t = { userId: s.userId, date, start: s.start, end: s.end, note: s.note };
     if (have.has(stamp(t))) { skipped.push({ date, name: s.name, start: s.start, end: s.end }); continue; }
     planned.push(t); have.add(stamp(t));
   }

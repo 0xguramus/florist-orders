@@ -8,7 +8,7 @@ export const onRequestGet = handler(async ({ request, env }) => {
   return json({ from, to, shifts, presets });
 });
 
-// POST /api/shifts — ერთი ცვლა (მფლობელი/მენეჯერი). გადაფარვა არ ბლოკავს, მხოლოდ ბრუნდება გასაფრთხილებლად.
+// POST /api/shifts — ერთი ცვლა (მფლობელი). გადაფარვა არ ბლოკავს, მხოლოდ ბრუნდება გასაფრთხილებლად.
 export const onRequestPost = handler(async ({ request, env, data }) => {
   const t = parseShift(await readJson(request));
   await requireUser(env.DB, t.userId);

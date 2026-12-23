@@ -10,8 +10,8 @@ test('bootstrap works for owner, needs a session', async () => {
   assert.equal(r.status, 200, JSON.stringify(r.body));
 });
 
-test('courier cannot list media', async () => {
+test('an account with a retired role can do nothing', async () => {
   const t = await makeApp();
   const c = await t.user('courier');
-  assert.equal((await t.call(c, 'GET', '/api/media')).status, 403);
+  for (const p of ['bootstrap', 'orders', 'media', 'chat', 'me']) assert.equal((await t.call(c, 'GET', `/api/${p}`)).status, 403, p);
 });

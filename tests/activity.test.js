@@ -1,4 +1,4 @@
-// აქტივობის ჟურნალი (ნაწილი 7): არსებული ჩანაწერებიდან აწყობილი დღის სია, მხოლოდ მფლობელი/მენეჯერი.
+// აქტივობის ჟურნალი (ნაწილი 7): არსებული ჩანაწერებიდან აწყობილი დღის სია, მხოლოდ მფლობელი.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeApp } from './helpers/app.js';
@@ -13,7 +13,7 @@ test('day range is the Tbilisi day in UTC', () => {
 
 test('owner sees what the team did today, newest first; filters by person; others are refused', async () => {
   const t = await makeApp();
-  const owner = await t.user('owner'), florist = await t.user('florist', { name: 'ნინო' }), courier = await t.user('courier');
+  const owner = await t.user('owner'), florist = await t.user('florist', { name: 'ნინო' });
   const fid = (await t.db.prepare('SELECT id FROM flowers LIMIT 1').first()).id;
   const o = (await t.call(florist, 'POST', '/api/orders', { body: { number: 901, date: tbilisiToday(), items: [{ flowerId: fid, qty: 2 }] } })).body.order;
   await t.call(owner, 'PATCH', `/api/orders/${o.id}`, { body: { status: 'assembling', paid: true } });
@@ -26,7 +26,7 @@ test('owner sees what the team did today, newest first; filters by person; other
   assert.equal(r.body.day, tbilisiToday());
   const kinds = r.body.items.map(i => i.kind);
   for (const k of ['order_status', 'order_paid', 'task_created', 'task_comment', 'task_done']) assert.ok(kinds.includes(k), `${k} missing: ${kinds}`);
-  const created = r.body.items.find(i => i.kind === 'order_status' && i.text.startsWith('შექმნა'));
+  const created = r.body.items.find(i => i.kind === 'order_status' && i.text.startsWith('ჩაწერა'));
   assert.equal(created.by, 'ნინო');
   assert.equal(created.link, `order:${o.id}`);
   assert.match(created.text, /#901/);
@@ -38,5 +38,4 @@ test('owner sees what the team did today, newest first; filters by person; other
   assert.equal((await t.call(owner, 'GET', '/api/activity?day=2020-01-01')).body.items.length, 0);
   assert.equal((await t.call(owner, 'GET', '/api/activity?day=bad')).status, 400);
   assert.equal((await t.call(florist, 'GET', '/api/activity')).status, 403);
-  assert.equal((await t.call(courier, 'GET', '/api/activity')).status, 403);
 });

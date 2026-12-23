@@ -1,14 +1,18 @@
 // მომხმარებლების საერთო ფუნქციები: ვალიდაცია, პაროლის წესები, ღია ფორმა (pw_hash არასოდეს გადის გარეთ).
 import { HttpError } from './db.js';
-import { ROLES, SHOPS } from './perm.js';
+import { ROLES } from './perm.js';
 
 export const MIN_PASSWORD = 8, MAX_PASSWORD = 200;
 // ძველი (ერთპაროლიანი) ვერსიის შესვლის გვერდი ფარულ ველში „florist“-ს აგზავნიდა და ბრაუზერის/iPhone-ის შენახული პაროლი ამ სახელზეა.
 // ამიტომ „florist“ ყოველთვის მფლობელის ანგარიშზე გადადის და ახალ მომხმარებელს ვერ დაერქმევა.
 export const LEGACY_LOGIN = 'florist';
 
-export const publicUser = u => ({ id: u.id, name: u.name, login: u.login, role: u.role, shop: u.shop, active: !!u.active });
-export const USER_COLS = 'id, name, login, role, shop, active, session_ver, created_at';
+export const publicUser = u => ({ id: u.id, name: u.name, login: u.login, role: u.role, active: !!u.active });
+export const USER_COLS = 'id, name, login, role, active, session_ver, created_at';
+// ანგარიში შეიძლება პაროლის გარეშეც შეიქმნას: სანამ მფლობელი პაროლს არ დაუყენებს, ამ სახელით ვერავინ შევა (verifyPassword ასეთ ჩანაწერს ყოველთვის უარყოფს).
+export const NO_PASSWORD = 'none';
+export const HAS_PW = `(pw_hash != '${NO_PASSWORD}') AS has_pw`;
+export const staffOut = u => ({ ...publicUser(u), hasPassword: !!u.has_pw, createdAt: String(u.created_at).replace(' ', 'T') + 'Z' });
 
 export function cleanUserName(v) {
   const name = String(v ?? '').trim().replace(/\s+/g, ' ');
@@ -25,10 +29,6 @@ export function cleanLogin(v) {
 }
 export function cleanRole(v) {
   if (!ROLES.includes(v)) throw new HttpError(400, 'აირჩიეთ როლი.');
-  return v;
-}
-export function cleanShop(v) {
-  if (!SHOPS.includes(v)) throw new HttpError(400, 'აირჩიეთ მაღაზია.');
   return v;
 }
 export function cleanPassword(v) {

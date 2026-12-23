@@ -5,40 +5,34 @@
 //   missing role → 403
 //
 //   owner   everything, including staff management (/api/users)
-//   manager everything except staff management
-//   florist create/edit orders, write-offs, media; add flowers; delete only records they created themselves
-//   tasks   everyone sees all tasks and comments; owner/manager create/assign/edit/delete anything; florist/courier create for themselves, change status of their own or unassigned-in-their-shop tasks, delete only their own
-//   checklists  everybody sees (and ticks) the checklists whose roles + shop fit them; owner/manager see all, and only they manage templates and history
-//   chat    everyone; channel/thread visibility is checked in _lib/chat.js
+//   florist sales, write-offs, media; add flowers; delete only records they created themselves
+//   tasks   everyone sees all tasks and comments; owner creates/assigns/edits/deletes anything; florist creates for themselves, changes status of their own or unassigned tasks, deletes only their own
+//   checklists  florists see and tick the ones meant for florists; the owner sees all and manages templates and history
+//   chat    everyone
 //   notifications  everyone, own only (handlers filter by user_id)
-//   activity       owner/manager: the team's day log
-//   automations    owner/manager: when-then rules for orders
-//   courier sees only orders that are ready/shipped and may move them to shipped/delivered (PATCH, checked in _lib/orders.js); no write-offs, media, summary
-export const ROLES = ['owner', 'manager', 'florist', 'courier'];
-export const SHOPS = ['mono', 'friends', 'both'];
+//   activity, automations, dashboard   owner
+// The users table's CHECK still allows the retired roles „manager“ and „courier“; they match no rule here, so such an account could do nothing.
+export const ROLES = ['owner', 'florist'];
 
-const ALL = { owner: 'any', manager: 'any', florist: 'any', courier: 'any' };
-const WORK = { owner: 'any', manager: 'any', florist: 'any' };       // everyone except courier
-const MGR = { owner: 'any', manager: 'any' };
-const DEL = { owner: 'any', manager: 'any', florist: 'own' };         // delete: florist only their own
+const ALL = { owner: 'any', florist: 'any' };
 const OWNER = { owner: 'any' };
-const DELT = { owner: 'any', manager: 'any', florist: 'own', courier: 'own' };   // დავალების წაშლა: ყველა თავისას, მენეჯერი/მფლობელი ყველას
+const DEL = { owner: 'any', florist: 'own' };         // delete: a florist only their own
 
 const RULES = [
   ['GET', /^\/api\/me$/, ALL],
   ['POST', /^\/api\/me\/password$/, ALL],
-  ['GET', /^\/api\/bootstrap$/, ALL],                                  // the handler leaves out write-offs for couriers
+  ['GET', /^\/api\/bootstrap$/, ALL],
 
   ['GET', /^\/api\/flowers$/, ALL],
-  ['POST', /^\/api\/flowers$/, WORK],
-  ['PUT', /^\/api\/flowers\/[^/]+$/, MGR],
-  ['DELETE', /^\/api\/flowers\/[^/]+$/, MGR],
+  ['POST', /^\/api\/flowers$/, ALL],
+  ['PUT', /^\/api\/flowers\/[^/]+$/, OWNER],
+  ['DELETE', /^\/api\/flowers\/[^/]+$/, OWNER],
 
   ['GET', /^\/api\/orders(\/[^/]+)?$/, ALL],
-  ['POST', /^\/api\/orders$/, WORK],
-  ['PUT', /^\/api\/orders\/[^/]+$/, WORK],
+  ['POST', /^\/api\/orders$/, ALL],
+  ['PUT', /^\/api\/orders\/[^/]+$/, ALL],
   ['DELETE', /^\/api\/orders\/[^/]+$/, DEL],
-  ['PATCH', /^\/api\/orders\/[^/]+$/, ALL],                             // სტატუსი/შემსრულებელი; კურიერისთვის დამატებით შეზღუდულია handler-ში (orders.js)
+  ['PATCH', /^\/api\/orders\/[^/]+$/, ALL],                             // სტატუსი, გადახდა
   ['GET', /^\/api\/orders\/[^/]+\/history$/, ALL],
 
   // დავალებები: ყველა თანამშრომელი ხედავს; დანარჩენ შეზღუდვებს (ვის რა შეუძლია) handler-ები ამოწმებენ _lib/tasks.js-ით
@@ -47,27 +41,27 @@ const RULES = [
   ['GET', /^\/api\/tasks\/[^/]+$/, ALL],
   ['PUT', /^\/api\/tasks\/[^/]+$/, ALL],
   ['PATCH', /^\/api\/tasks\/[^/]+$/, ALL],
-  ['DELETE', /^\/api\/tasks\/[^/]+$/, DELT],
+  ['DELETE', /^\/api\/tasks\/[^/]+$/, DEL],
   ['POST', /^\/api\/tasks\/[^/]+\/comments$/, ALL],
   ['DELETE', /^\/api\/tasks\/[^/]+\/comments\/[^/]+$/, ALL],
   ['POST', /^\/api\/tasks\/[^/]+\/photos$/, ALL],
   ['GET', /^\/api\/tasks\/[^/]+\/photos\/[^/]+$/, ALL],
   ['DELETE', /^\/api\/tasks\/[^/]+\/photos\/[^/]+$/, ALL],
 
-  // ჩეკლისტები: ყველა ხედავს და ნიშნავს (handler-ები ამოწმებენ როლებსა და მაღაზიას, _lib/checklists.js); შაბლონები და ისტორია — მხოლოდ მფლობელი/მენეჯერი
+  // ჩეკლისტები: ყველა ხედავს და ნიშნავს (handler-ები ამოწმებენ როლს, _lib/checklists.js); შაბლონები და ისტორია — მხოლოდ მფლობელი
   ['GET', /^\/api\/checklists$/, ALL],
-  ['GET', /^\/api\/checklists\/history$/, MGR],
+  ['GET', /^\/api\/checklists\/history$/, OWNER],
   ['GET', /^\/api\/checklists\/runs\/[^/]+$/, ALL],
   ['PATCH', /^\/api\/checklists\/items\/[^/]+$/, ALL],
   ['POST', /^\/api\/checklists\/items\/[^/]+\/photos$/, ALL],
   ['GET', /^\/api\/checklists\/items\/[^/]+\/photos\/[^/]+$/, ALL],
   ['DELETE', /^\/api\/checklists\/items\/[^/]+\/photos\/[^/]+$/, ALL],
-  ['GET', /^\/api\/checklists\/templates$/, MGR],
-  ['POST', /^\/api\/checklists\/templates$/, MGR],
-  ['PUT', /^\/api\/checklists\/templates\/[^/]+$/, MGR],
-  ['DELETE', /^\/api\/checklists\/templates\/[^/]+$/, MGR],
+  ['GET', /^\/api\/checklists\/templates$/, OWNER],
+  ['POST', /^\/api\/checklists\/templates$/, OWNER],
+  ['PUT', /^\/api\/checklists\/templates\/[^/]+$/, OWNER],
+  ['DELETE', /^\/api\/checklists\/templates\/[^/]+$/, OWNER],
 
-  // გუნდის ჩატი: ყველა თანამშრომელი; ვის რომელი არხი/შეკვეთის საუბარი ჩანს, ამოწმებს _lib/chat.js (კურიერი — მხოლოდ მზა/გზაში მყოფი შეკვეთები)
+  // გუნდის ჩატი: ყველა თანამშრომელი
   ['GET', /^\/api\/chat$/, ALL],
   ['POST', /^\/api\/chat\/read$/, ALL],
   ['GET', /^\/api\/chat\/messages$/, ALL],
@@ -81,45 +75,45 @@ const RULES = [
   ['GET', /^\/api\/notifications$/, ALL],
   ['POST', /^\/api\/notifications\/read$/, ALL],
 
-  // ავტომატიზაციები („როცა … → მაშინ …“ წესები) — მხოლოდ მფლობელი/მენეჯერი
-  ['GET', /^\/api\/automations$/, MGR],
-  ['POST', /^\/api\/automations$/, MGR],
-  ['PUT', /^\/api\/automations\/[^/]+$/, MGR],
-  ['DELETE', /^\/api\/automations\/[^/]+$/, MGR],
+  // ავტომატიზაციები („როცა … → მაშინ …“ წესები) — მხოლოდ მფლობელი
+  ['GET', /^\/api\/automations$/, OWNER],
+  ['POST', /^\/api\/automations$/, OWNER],
+  ['PUT', /^\/api\/automations\/[^/]+$/, OWNER],
+  ['DELETE', /^\/api\/automations\/[^/]+$/, OWNER],
 
-  // აქტივობის ჟურნალი (ვინ რა გააკეთა დღის განმავლობაში) — მხოლოდ მფლობელი/მენეჯერი
-  ['GET', /^\/api\/activity$/, MGR],
+  // აქტივობის ჟურნალი (ვინ რა გააკეთა დღის განმავლობაში) — მხოლოდ მფლობელი
+  ['GET', /^\/api\/activity$/, OWNER],
 
-  // დღის მიმოხილვა — მხოლოდ მფლობელი/მენეჯერი
-  ['GET', /^\/api\/dashboard$/, MGR],
+  // დღის მიმოხილვა — მხოლოდ მფლობელი
+  ['GET', /^\/api\/dashboard$/, OWNER],
 
-  // ცვლები: ყველა ხედავს მთელ განრიგს; შექმნა/შეცვლა/წაშლა და მზა ცვლები — მხოლოდ მფლობელი/მენეჯერი
+  // ცვლები: ყველა ხედავს მთელ განრიგს; შექმნა/შეცვლა/წაშლა და მზა ცვლები — მხოლოდ მფლობელი
   ['GET', /^\/api\/shifts$/, ALL],
-  ['POST', /^\/api\/shifts$/, MGR],
-  ['POST', /^\/api\/shifts\/repeat$/, MGR],
-  ['POST', /^\/api\/shifts\/copy-week$/, MGR],
+  ['POST', /^\/api\/shifts$/, OWNER],
+  ['POST', /^\/api\/shifts\/repeat$/, OWNER],
+  ['POST', /^\/api\/shifts\/copy-week$/, OWNER],
   ['GET', /^\/api\/shifts\/presets$/, ALL],
-  ['POST', /^\/api\/shifts\/presets$/, MGR],
-  ['PUT', /^\/api\/shifts\/presets\/[^/]+$/, MGR],
-  ['DELETE', /^\/api\/shifts\/presets\/[^/]+$/, MGR],
-  ['PUT', /^\/api\/shifts\/[^/]+$/, MGR],
-  ['DELETE', /^\/api\/shifts\/[^/]+$/, MGR],
+  ['POST', /^\/api\/shifts\/presets$/, OWNER],
+  ['PUT', /^\/api\/shifts\/presets\/[^/]+$/, OWNER],
+  ['DELETE', /^\/api\/shifts\/presets\/[^/]+$/, OWNER],
+  ['PUT', /^\/api\/shifts\/[^/]+$/, OWNER],
+  ['DELETE', /^\/api\/shifts\/[^/]+$/, OWNER],
 
-  ['GET', /^\/api\/writeoffs(\/[^/]+)?$/, WORK],
-  ['POST', /^\/api\/writeoffs$/, WORK],
-  ['PUT', /^\/api\/writeoffs\/[^/]+$/, WORK],
+  ['GET', /^\/api\/writeoffs(\/[^/]+)?$/, ALL],
+  ['POST', /^\/api\/writeoffs$/, ALL],
+  ['PUT', /^\/api\/writeoffs\/[^/]+$/, ALL],
   ['DELETE', /^\/api\/writeoffs\/[^/]+$/, DEL],
 
-  ['GET', /^\/api\/media$/, WORK],
-  ['POST', /^\/api\/media$/, WORK],
-  ['GET', /^\/api\/media\/[^/]+\/(file|thumb)$/, WORK],
-  ['PUT', /^\/api\/media\/[^/]+\/thumb$/, WORK],
-  ['PATCH', /^\/api\/media\/[^/]+$/, WORK],
+  ['GET', /^\/api\/media$/, ALL],
+  ['POST', /^\/api\/media$/, ALL],
+  ['GET', /^\/api\/media\/[^/]+\/(file|thumb)$/, ALL],
+  ['PUT', /^\/api\/media\/[^/]+\/thumb$/, ALL],
+  ['PATCH', /^\/api\/media\/[^/]+$/, ALL],
   ['DELETE', /^\/api\/media\/[^/]+$/, DEL],
-  ['POST', /^\/api\/media\/multipart$/, WORK],
-  ['PUT', /^\/api\/media\/multipart\/[^/]+$/, WORK],
-  ['POST', /^\/api\/media\/multipart\/[^/]+$/, WORK],
-  ['DELETE', /^\/api\/media\/multipart\/[^/]+$/, WORK],
+  ['POST', /^\/api\/media\/multipart$/, ALL],
+  ['PUT', /^\/api\/media\/multipart\/[^/]+$/, ALL],
+  ['POST', /^\/api\/media\/multipart\/[^/]+$/, ALL],
+  ['DELETE', /^\/api\/media\/multipart\/[^/]+$/, ALL],
 
   ['GET', /^\/api\/users$/, OWNER],
   ['POST', /^\/api\/users$/, OWNER],
@@ -138,14 +132,3 @@ export function authorize(method, path, role) {
   for (const [rm, re, perms] of RULES) if (rm === m && re.test(path)) return perms[role] || null;
   return null;
 }
-
-// What the UI may show; the server stays the authority.
-export const caps = role => ({
-  manageUsers: role === 'owner',
-  write: role !== 'courier',                 // create/edit orders, write-offs, media
-  deleteAny: role === 'owner' || role === 'manager',
-  deleteOwn: role !== 'courier',
-  manageFlowers: role === 'owner' || role === 'manager',
-  writeoffs: role !== 'courier',
-  media: role !== 'courier',
-});

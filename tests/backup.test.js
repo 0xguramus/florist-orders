@@ -69,8 +69,8 @@ test('old backups are pruned: 30 daily, 12 monthly, 10 manual', async () => {
 test('only the owner can list, create and download backups', async () => {
   _resetMemo();
   const t = await makeApp();
-  const owner = await t.user('owner'), mgr = await t.user('manager'), f = await t.user('florist'), c = await t.user('courier');
-  for (const who of [mgr, f, c]) {
+  const owner = await t.user('owner'), f = await t.user('florist'), c = await t.user('courier');
+  for (const who of [f, c]) {
     assert.equal((await t.call(who, 'GET', '/api/backups')).status, 403);
     assert.equal((await t.call(who, 'POST', '/api/backups')).status, 403);
     assert.equal((await t.call(who, 'GET', '/api/backups/file?key=backup/daily/2026-01-01.json.gz')).status, 403);

@@ -1,5 +1,5 @@
 import { handler, json, readJson, parseId, TASK_SELECT, HttpError, forbidden } from '../../_lib/db.js';
-import { parseTask, resolveTaskAssignee, checkOrderLink, isMgr, canChangeTask, canEditTask, getTaskRow, loadTask, dropPhotos, shopMatches } from '../../_lib/tasks.js';
+import { parseTask, resolveTaskAssignee, checkOrderLink, isMgr, canChangeTask, canEditTask, getTaskRow, loadTask, dropPhotos } from '../../_lib/tasks.js';
 import { taskOut } from '../../_lib/db.js';
 import { taskEvents, taskNotifDeleteStmt } from '../../_lib/notify.js';
 
@@ -20,31 +20,31 @@ export const onRequestGet = handler(async ({ params, env }) => {
   });
 });
 
-// PUT /api/tasks/:id — ველების ცვლილება (მხოლოდ ის ველები, რომლებიც მოთხოვნაშია). მფლობელი/მენეჯერი — ყველაფერი;
+// PUT /api/tasks/:id — ველების ცვლილება (მხოლოდ ის ველები, რომლებიც მოთხოვნაშია). მფლობელი — ყველაფერი;
 // დანარჩენი — მხოლოდ საკუთარი, თავისთვის შექმნილი დავალება და შემსრულებლის შეცვლის გარეშე.
 export const onRequestPut = handler(async ({ params, request, env, data }) => {
   const id = parseId(params.id), db = env.DB, user = data.user;
   const x = parseTask(await readJson(request));
   if (x.status !== undefined) throw new HttpError(400, 'სტატუსს ცალკე ღილაკები ცვლის.');
   const cur = await getTaskRow(db, id);
-  if (!canEditTask(user, cur)) throw forbidden('ამ დავალების რედაქტირება მხოლოდ მენეჯერს ან მფლობელს შეუძლია.');
-  if (!isMgr(user) && x.assigneeId !== undefined && x.assigneeId !== cur.assignee_id) throw forbidden('შემსრულებლის შეცვლა მხოლოდ მენეჯერს ან მფლობელს შეუძლია.');
+  if (!canEditTask(user, cur)) throw forbidden('ამ დავალების რედაქტირება მხოლოდ მფლობელს შეუძლია.');
+  if (!isMgr(user) && x.assigneeId !== undefined && x.assigneeId !== cur.assignee_id) throw forbidden('შემსრულებლის შეცვლა მხოლოდ მფლობელს შეუძლია.');
   if (x.assigneeId !== undefined) await resolveTaskAssignee(db, x.assigneeId, cur.assignee_id);
-  if (x.orderId !== undefined) await checkOrderLink(db, user, x.orderId, cur.order_id);
+  if (x.orderId !== undefined) await checkOrderLink(db, x.orderId, cur.order_id);
   const n = {
     title: x.title ?? cur.title, description: x.description ?? cur.description,
-    assigneeId: x.assigneeId !== undefined ? x.assigneeId : cur.assignee_id, shop: x.shop !== undefined ? x.shop : cur.shop,
+    assigneeId: x.assigneeId !== undefined ? x.assigneeId : cur.assignee_id,
     dueAt: x.dueAt !== undefined ? x.dueAt : cur.due_at, priority: x.priority ?? cur.priority,
     photoRequired: x.photoRequired !== undefined ? x.photoRequired : cur.photo_required, orderId: x.orderId !== undefined ? x.orderId : cur.order_id,
   };
-  await db.prepare(`UPDATE tasks SET title = ?, description = ?, assignee_id = ?, shop = ?, due_at = ?, priority = ?, photo_required = ?, order_id = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?`)
-    .bind(n.title, n.description, n.assigneeId ?? null, n.shop ?? null, n.dueAt ?? null, n.priority, n.photoRequired, n.orderId ?? null, user.id, id).run();
+  await db.prepare(`UPDATE tasks SET title = ?, description = ?, assignee_id = ?, due_at = ?, priority = ?, photo_required = ?, order_id = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?`)
+    .bind(n.title, n.description, n.assigneeId ?? null, n.dueAt ?? null, n.priority, n.photoRequired, n.orderId ?? null, user.id, id).run();
   await taskEvents(db, user, { assigneeId: cur.assignee_id, status: cur.status }, { id, title: n.title, assigneeId: n.assigneeId ?? null, status: cur.status, createdBy: cur.created_by });
   return json({ task: await loadTask(db, id) });
 });
 
 // PATCH /api/tasks/:id {status?, assigneeId?} — სწრაფი ცვლილება.
-// სტატუსი: მფლობელი/მენეჯერი ნებისმიერზე; სხვა — თავისზე ან თავისი მაღაზიის შეუსაბამებელზე. „მუშავდება“ შეუსაბამებელზე დავალებას ავტომატურად აიღებს.
+// სტატუსი: მფლობელი ნებისმიერზე; სხვა — თავისზე ან თავისუფალზე. „მუშავდება“ შეუსაბამებელზე დავალებას ავტომატურად აიღებს.
 // „შესრულებულია“: თუ დავალებას ფოტო სჭირდება და არცერთი არ არის, სერვერი უარს ამბობს (409) — ყველა როლისთვის.
 export const onRequestPatch = handler(async ({ params, request, env, data }) => {
   const id = parseId(params.id), db = env.DB, user = data.user;
@@ -52,7 +52,7 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
   const keys = Object.keys(x).filter(k => k === 'status' || k === 'assigneeId');
   if (!keys.length || Object.keys(x).length !== keys.length) throw new HttpError(400, 'არაფერია შესაცვლელი.');
   const cur = await getTaskRow(db, id);
-  if (!canChangeTask(user, cur)) throw forbidden('ამ დავალების შეცვლა მხოლოდ შემსრულებელს, მენეჯერს ან მფლობელს შეუძლია.');
+  if (!canChangeTask(user, cur)) throw forbidden('ამ დავალების შეცვლა მხოლოდ შემსრულებელს ან მფლობელს შეუძლია.');
   let assigneeId = cur.assignee_id;
   if (x.assigneeId !== undefined) {
     if (isMgr(user)) { await resolveTaskAssignee(db, x.assigneeId, cur.assignee_id); assigneeId = x.assigneeId; }
@@ -79,12 +79,12 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
   return json({ task: await loadTask(db, id) });
 });
 
-// DELETE /api/tasks/:id — მფლობელი/მენეჯერი ნებისმიერი; სხვა — მხოლოდ თავისივე შექმნილი. ფოტოებიც იშლება (R2-იდანაც).
+// DELETE /api/tasks/:id — მფლობელი ნებისმიერი; სხვა — მხოლოდ თავისივე შექმნილი. ფოტოებიც იშლება (R2-იდანაც).
 export const onRequestDelete = handler(async ({ params, env, data }) => {
   const id = parseId(params.id), db = env.DB, user = data.user;
   const cur = await db.prepare('SELECT id, created_by FROM tasks WHERE id = ?').bind(id).first();
   if (!cur) throw new HttpError(404, 'დავალება ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
-  if (data.scope === 'own' && cur.created_by !== user.id) throw forbidden('სხვის მიერ შექმნილი დავალების წაშლა მხოლოდ მენეჯერს ან მფლობელს შეუძლია.');
+  if (data.scope === 'own' && cur.created_by !== user.id) throw forbidden('სხვის მიერ შექმნილი დავალების წაშლა მხოლოდ მფლობელს შეუძლია.');
   await dropPhotos(env, db, 'task_id = ?', [id]);
   const [, del] = await db.batch([taskNotifDeleteStmt(db, id), db.prepare('DELETE FROM tasks WHERE id = ?').bind(id)]);
   if (!del.meta.changes) throw new HttpError(404, 'დავალება ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');

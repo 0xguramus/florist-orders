@@ -1,7 +1,7 @@
 import { handler, json, HttpError } from '../../_lib/db.js';
 import { loadActivity, dayRange } from '../../_lib/activity.js';
 
-// GET /api/activity?day=YYYY-MM-DD[&user=<id>] — ერთი დღის (თბილისის დროით) აქტივობა, ახალი პირველი. მხოლოდ მფლობელი/მენეჯერი.
+// GET /api/activity?day=YYYY-MM-DD[&user=<id>] — ერთი დღის (თბილისის დროით) აქტივობა, ახალი პირველი. მხოლოდ მფლობელი.
 export const onRequestGet = handler(async ({ request, env }) => {
   const q = new URL(request.url).searchParams;
   const { day } = dayRange(q.get('day') || undefined);

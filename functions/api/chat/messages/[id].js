@@ -2,7 +2,7 @@ import { handler, json, readJson, parseId, HttpError, forbidden } from '../../..
 import { openChannel, cleanBody, withExtras, getMessageRow, dropMessagePhotos, notFoundMsg } from '../../../_lib/chat.js';
 import { mentionUpdateStmt, mentionDeleteStmt } from '../../../_lib/notify.js';
 
-const isMgr = u => u.role === 'owner' || u.role === 'manager';
+const isMgr = u => u.role === 'owner';
 
 // PATCH /api/chat/messages/:id {body} — მხოლოდ საკუთარი შეტყობინება
 export const onRequestPatch = handler(async ({ params, request, env, data }) => {
@@ -25,13 +25,13 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
   return json({ message: msg });
 });
 
-// DELETE /api/chat/messages/:id — ავტორი ან მენეჯერი/მფლობელი. ტექსტი და ფოტოები იშლება, ადგილი რჩება („წაშლილია“).
+// DELETE /api/chat/messages/:id — ავტორი ან მფლობელი. ტექსტი და ფოტოები იშლება, ადგილი რჩება („წაშლილია“).
 export const onRequestDelete = handler(async ({ params, env, data }) => {
   const id = parseId(params.id), db = env.DB, user = data.user;
   const row = await getMessageRow(db, id);
   if (row.deleted_at) return json({ ok: true });
   await openChannel(db, user, row.channel);
-  if (row.user_id !== user.id && !isMgr(user)) throw forbidden('სხვის შეტყობინებას მხოლოდ მენეჯერი ან მფლობელი წაშლის.');
+  if (row.user_id !== user.id && !isMgr(user)) throw forbidden('სხვის შეტყობინებას მხოლოდ მფლობელი წაშლის.');
   await dropMessagePhotos(env, db, 'm.id = ?', [id]);
   await db.batch([
     db.prepare(`UPDATE chat_messages SET body = '', deleted_at = datetime('now') WHERE id = ?`).bind(id),

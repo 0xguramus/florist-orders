@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=29">
-<script src="/app.js?v=29" defer></script>
-<script src="/install.js?v=29" defer></script>
+<link rel="stylesheet" href="/style.css?v=30">
+<script src="/app.js?v=30" defer></script>
+<script src="/install.js?v=30" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -80,7 +80,6 @@
 </header>
 
 <main>
-  <!-- შეკვეთები: ფორმა + ისტორია -->
   <!-- დღეს: ყველას პირადი მთავარი ეკრანი -->
   <section id="view-today" class="view active">
     <div class="td-hello"><h2 id="td-hi">დღეს</h2><p class="lead" id="td-date"></p></div>
@@ -98,40 +97,35 @@
       </div>
       <button type="button" class="icon-btn lg" id="dash-next" aria-label="შემდეგი დღე"><svg class="ic" style="transform:scaleX(-1)"><use href="#i-chev-l"/></svg></button>
     </div>
-    <div class="chips bf" id="dash-shop" role="tablist" aria-label="მაღაზია"></div>
-    <p class="dash-note" id="dash-note" hidden></p>
     <div id="dash"></div>
   </section>
 
+  <!-- გაყიდვები -->
   <section id="view-orders" class="view">
-    <div class="seg desk-only" role="tablist" aria-label="შეკვეთების ხედი"><button type="button" role="tab" data-ov="orders">სია</button><button type="button" role="tab" data-ov="board">დაფა</button></div>
+    <h2>გაყიდვები</h2>
+    <div class="seg" id="ol-tabs" role="tablist" aria-label="გაყიდვები">
+      <button type="button" role="tab" data-lt="sold">გაყიდული</button>
+      <button type="button" role="tab" data-lt="open">მოსამზადებელი<b class="seg-n" id="ol-open-n" hidden></b></button>
+    </div>
     <div class="list-tools">
       <div class="search">
         <svg class="ic"><use href="#i-search"/></svg>
-        <input id="search" type="search" placeholder="ძებნა: ნომერი, სახელი, ტელეფონი" aria-label="შეკვეთის ძებნა">
+        <input id="search" type="search" placeholder="ძებნა: ყვავილი, შენიშვნა, ნომერი" aria-label="გაყიდვის ძებნა">
       </div>
     </div>
-    <div class="seg" id="ol-tabs" role="tablist" aria-label="შეკვეთები">
-      <button type="button" role="tab" data-lt="active">აქტიური</button>
-      <button type="button" role="tab" data-lt="tomorrow">ხვალ</button>
-      <button type="button" role="tab" data-lt="history">ისტორია</button>
-    </div>
-    <select id="ol-filter" aria-label="ფილტრი">
-      <option value="all">ყველა შეკვეთა</option><option value="mine">მხოლოდ ჩემი</option>
-      <option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option>
-    </select>
-    <div id="ol-hist" hidden>
+    <div id="ol-hist">
       <div class="range" id="range-orders"></div>
+      <div class="stats" id="ol-total"></div>
       <button type="button" class="link ol-csv" id="btn-csv"><svg class="ic"><use href="#i-download"/></svg>CSV-ის ჩამოტვირთვა</button>
     </div>
     <div id="orders"></div>
   </section>
 
-  <!-- ახალი შეკვეთა / რედაქტირება -->
+  <!-- ახალი გაყიდვა / რედაქტირება -->
   <section id="view-new" class="view">
     <button type="button" class="link back" id="new-back"><svg class="ic"><use href="#i-chev-l"/></svg>უკან</button>
     <form id="order-form" autocomplete="off" novalidate>
-      <h2 id="form-title">ახალი შეკვეთა</h2>
+      <h2 id="form-title">ახალი გაყიდვა</h2>
 
       <div class="card">
         <div class="rows-head">
@@ -145,53 +139,38 @@
       </div>
 
       <div class="card" id="card-client">
-        <label>როდისთვის
-          <input id="f-due" type="datetime-local">
-        </label>
-        <div class="seg seg-sm" id="f-delivery" role="radiogroup" aria-label="მიტანის სახე">
-          <button type="button" data-dv="delivery" role="radio" aria-checked="false">მიტანა</button>
-          <button type="button" data-dv="pickup" role="radio" aria-checked="false">თვითგატანა</button>
-        </div>
-        <label id="f-address-l" hidden>მისამართი<textarea id="f-address" rows="2" maxlength="300" placeholder="ქუჩა, ნომერი, სადარბაზო, სართული, ბინა"></textarea></label>
         <div class="grid2">
-          <label>შემკვეთის ტელეფონი<input id="f-cphone" type="tel" inputmode="tel" maxlength="40" autocomplete="off"></label>
           <label>ფასი, ₾<input id="f-price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
+          <label>შენიშვნა<input id="f-note" type="text" maxlength="500" placeholder="მაგ., ლენტის გარეშე"></label>
         </div>
+        <div class="seg seg-sm" id="f-mode" role="radiogroup" aria-label="როდის იყიდება">
+          <button type="button" data-m="sold" role="radio" aria-checked="true">უკვე გაიყიდა</button>
+          <button type="button" data-m="pre" role="radio" aria-checked="false">წინასწარი შეკვეთა</button>
+        </div>
+        <label id="f-date-l">თარიღი<input id="f-date" type="date" required></label>
+        <label id="f-due-l" hidden>როდისთვის<input id="f-due" type="datetime-local"><small class="err" id="err-due"></small></label>
       </div>
 
       <details class="card more-f" id="f-more">
-        <summary><span><b>დამატებით</b><small>მაღაზია, სახელი, ბარათი, გადახდა, ნომერი…</small></span><svg class="ic chev"><use href="#i-chev-r"/></svg></summary>
+        <summary><span><b>დამატებით</b><small>ტელეფონი, მისამართი, ბარათი, გადახდა, ნომერი</small></span><svg class="ic chev"><use href="#i-chev-r"/></svg></summary>
         <div class="grid2">
-          <label>მაღაზია
-            <select id="f-shop"><option value="">მითითებული არ არის</option><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
-          </label>
-          <label>გადახდა
-            <select id="f-paid"><option value="">უცნობია</option><option value="yes">გადახდილია</option><option value="no">გადასახდელია</option></select>
-          </label>
+          <label>შემკვეთის სახელი<input id="f-cname" type="text" maxlength="80" autocomplete="off"></label>
+          <label>შემკვეთის ტელეფონი<input id="f-cphone" type="tel" inputmode="tel" maxlength="40" autocomplete="off"></label>
         </div>
-        <label>შემკვეთის სახელი<input id="f-cname" type="text" maxlength="80" autocomplete="off"></label>
-        <div class="grid2 for-delivery">
+        <div class="grid2">
           <label>მიმღები <span class="opt">თუ სხვაა</span><input id="f-rname" type="text" maxlength="80" autocomplete="off"></label>
           <label>მიმღების ტელეფონი<input id="f-rphone" type="tel" inputmode="tel" maxlength="40" autocomplete="off"></label>
         </div>
+        <label>მისამართი<textarea id="f-address" rows="2" maxlength="300" placeholder="ქუჩა, ნომერი, სადარბაზო, სართული, ბინა"></textarea></label>
         <label>ბარათის ტექსტი<textarea id="f-card" rows="2" maxlength="500" placeholder="რა ეწეროს თაიგულის ბარათზე"></textarea></label>
-        <label>შენიშვნა<input id="f-note" type="text" placeholder="მაგ., ლენტის გარეშე"></label>
         <div class="grid2">
-          <label>შემსრულებელი<select id="f-assignee"></select></label>
-          <label>სტატუსი
-            <select id="f-status">
-              <option value="new">ახალი</option><option value="assembling">აწყობაშია</option><option value="ready">მზადაა</option>
-              <option value="shipped">გაგზავნილია</option><option value="delivered">ჩაბარებულია</option><option value="cancelled">გაუქმებულია</option>
-            </select>
+          <label>გადახდა
+            <select id="f-paid"><option value="">არ არის მონიშნული</option><option value="yes">გადახდილია</option><option value="no">გადასახდელია</option></select>
           </label>
-        </div>
-        <label>ყველაზე გვიან <span class="opt">მაგ., 12:00-მდე</span><input id="f-due-end" type="time"></label>
-        <div class="grid2 nd">
-          <label>შეკვეთის ნომერი
+          <label>ნომერი
             <span class="num-wrap"><span class="num-prefix">№</span><input id="f-number" type="number" inputmode="numeric" min="1" placeholder="ნომერი"></span>
             <small class="err" id="err-number"></small>
           </label>
-          <label>მიღების თარიღი<input id="f-date" type="date" required></label>
         </div>
       </details>
 
@@ -206,14 +185,14 @@
   <section id="view-chat" class="view">
     <div id="chat-home">
       <h2>ჩატი</h2>
-      <p class="lead">გუნდის საერთო არხები და თითო საუბარი ყოველ შეკვეთაზე.</p>
+      <p class="lead">გუნდის საერთო საუბარი და თითო საუბარი ყოველ გაყიდვაზე.</p>
       <div id="chat-list" class="chat-list"></div>
     </div>
     <div id="chat-thread" hidden>
       <div class="ch-head">
         <button type="button" class="icon-btn" id="ch-back" aria-label="ჩატების სიაზე დაბრუნება"><svg class="ic"><use href="#i-chev-l"/></svg></button>
         <div class="ch-title"><b id="ch-name"></b><small id="ch-sub"></small></div>
-        <button type="button" class="btn ghost sm" id="ch-order" hidden>შეკვეთა</button>
+        <button type="button" class="btn ghost sm" id="ch-order" hidden>გაყიდვა</button>
       </div>
       <div id="ch-msgs" class="ch-msgs"></div>
       <form class="cform ch-form" id="ch-form" autocomplete="off">
@@ -230,7 +209,7 @@
     </div>
   </section>
 
-  <!-- დაფა -->
+  <!-- დავალებები -->
   <section id="view-tasks" class="view">
     <h2>დავალებები</h2>
     <p class="sh-today" id="sh-today-tasks" hidden></p>
@@ -241,28 +220,8 @@
       <button type="button" class="btn ghost" id="tq-more" aria-label="დეტალებით" title="დეტალებით"><svg class="ic"><use href="#i-tune"/></svg></button>
     </form>
     <div class="chips bf" id="tf-who" role="tablist" aria-label="ვისი"></div>
-    <div class="chips bf" id="tf-shop" role="tablist" aria-label="მაღაზია"></div>
     <p class="board-note" id="tasks-note" hidden></p>
     <div id="tasks"></div>
-  </section>
-
-  <section id="view-board" class="view">
-    <div class="seg desk-only" role="tablist" aria-label="შეკვეთების ხედი"><button type="button" role="tab" data-ov="orders">სია</button><button type="button" role="tab" data-ov="board">დაფა</button></div>
-    <h2 class="sr-only">დაფა</h2>
-    <p class="sh-today" id="sh-today-board" hidden></p>
-    <div class="chips bf" id="bf-who" role="tablist" aria-label="ვისი"></div>
-    <div class="chips bf" id="bf-shop" role="tablist" aria-label="მაღაზია"></div>
-    <div class="bf-date">
-      <label>თარიღი
-        <select id="bf-date">
-          <option value="current">ახლანდელი</option><option value="today">დღეს</option><option value="tomorrow">ხვალ</option>
-          <option value="all">ყველა</option><option value="day">კონკრეტული დღე…</option>
-        </select>
-      </label>
-      <label id="bf-day-wrap" hidden>დღე<input id="bf-day" type="date"></label>
-    </div>
-    <p class="board-note" id="board-note" hidden></p>
-    <div class="board" id="board"></div>
   </section>
 
   <!-- ჩამოწერები -->
@@ -336,7 +295,7 @@
 
 
   <!-- ცვლების განრიგი -->
-  <!-- კალენდარი: შეკვეთები, დავალებები და ცვლები თვის ბადეზე -->
+  <!-- კალენდარი: გაყიდვები, დავალებები და ცვლები თვის ბადეზე -->
   <section id="view-calendar" class="view">
     <button type="button" class="link back" id="cal-back"><svg class="ic"><use href="#i-chev-l"/></svg>უკან</button>
     <h2>კალენდარი</h2>
@@ -353,11 +312,11 @@
       <button type="button" data-who="mine" aria-selected="false">ჩემი</button>
     </div>
     <div class="cal-grid" id="cal-grid" role="grid" aria-label="თვის კალენდარი"></div>
-    <p class="cal-legend"><span><i class="dot o"></i>შეკვეთა</span><span><i class="dot t"></i>დავალება</span><span><i class="dot s"></i>ცვლა</span></p>
+    <p class="cal-legend"><span><i class="dot o"></i>გაყიდვა</span><span><i class="dot t"></i>დავალება</span><span><i class="dot s"></i>ცვლა</span></p>
     <div class="cal-day" id="cal-day"></div>
   </section>
 
-  <!-- აქტივობის ჟურნალი (მფლობელი/მენეჯერი) -->
+  <!-- აქტივობის ჟურნალი (მფლობელი) -->
   <section id="view-activity" class="view">
     <button type="button" class="link back" id="act-back"><svg class="ic"><use href="#i-chev-l"/></svg>უკან</button>
     <h2>აქტივობა</h2>
@@ -372,18 +331,18 @@
     <select id="act-user" class="act-user" aria-label="თანამშრომელი"><option value="">ყველა თანამშრომელი</option></select>
     <div class="seg seg-sm" id="act-filter" role="tablist">
       <button type="button" data-af="all" class="active" aria-selected="true">ყველა</button>
-      <button type="button" data-af="order" aria-selected="false">შეკვეთები</button>
+      <button type="button" data-af="order" aria-selected="false">გაყიდვები</button>
       <button type="button" data-af="task" aria-selected="false">დავალებები</button>
       <button type="button" data-af="other" aria-selected="false">სხვა</button>
     </div>
     <div class="act-list" id="act-list"></div>
   </section>
 
-  <!-- ავტომატიზაციები (მფლობელი/მენეჯერი) -->
+  <!-- ავტომატიზაციები (მფლობელი) -->
   <section id="view-automations" class="view">
     <button type="button" class="link back" id="au-back"><svg class="ic"><use href="#i-chev-l"/></svg>უკან</button>
     <h2>ავტომატიზაციები</h2>
-    <p class="hint au-hint">წესები თვითონ ასრულებენ განმეორებად საქმეს: როცა შეკვეთა იქმნება ან სტატუსს იცვლის, შეუძლიათ მიანიჭონ თანამშრომელს, შეატყობინონ ან შექმნან დავალება. ერთი წესი ერთ შეკვეთაზე ერთხელ სრულდება.</p>
+    <p class="hint au-hint">წესები განმეორებად საქმეს თვითონ ასრულებენ: როცა გაყიდვა ჩაიწერება ან მისი მდგომარეობა შეიცვლება, თანამშრომელს შეატყობინებენ ან დავალებას შექმნიან.</p>
     <div id="au-list"></div>
     <button type="button" class="btn primary full" id="au-new"><svg class="ic"><use href="#i-plus"/></svg>ახალი წესი</button>
   </section>
@@ -400,7 +359,6 @@
       <button type="button" class="icon-btn lg" id="sh-next" aria-label="შემდეგი კვირა"><svg class="ic" style="transform:scaleX(-1)"><use href="#i-chev-l"/></svg></button>
     </div>
     <div class="chips bf" id="sh-who" role="tablist" aria-label="ვისი"></div>
-    <div class="chips bf" id="sh-shop" role="tablist" aria-label="მაღაზია"></div>
     <div class="sh-actions" id="sh-actions" hidden>
       <button type="button" class="btn primary sm" id="sh-add"><svg class="ic"><use href="#i-plus"/></svg>ცვლა</button>
       <button type="button" class="btn ghost sm" id="sh-repeat">სწრაფი დამატება</button>
@@ -414,8 +372,8 @@
   <section id="view-staff" class="view">
     <button type="button" class="link back" id="staff-back"><svg class="ic"><use href="#i-chev-l"/></svg>უკან</button>
     <h2>თანამშრომლები</h2>
-    <p class="lead">ვის რა უფლება აქვს აპში. გათიშული თანამშრომელი ვეღარ შევა და მისი ღია სესიები მაშინვე წყდება.</p>
-    <button type="button" class="btn primary full" id="btn-user-add"><svg class="ic"><use href="#i-plus"/></svg>თანამშრომლის დამატება</button>
+    <p class="lead">ფლორისტები წერენ გაყიდვებსა და ჩამოწერებს და მხოლოდ საკუთარ ჩანაწერებს შლიან. გათიშული თანამშრომელი ვეღარ შევა და მისი ღია სესიები მაშინვე წყდება.</p>
+    <button type="button" class="btn primary full" id="btn-user-add"><svg class="ic"><use href="#i-plus"/></svg>ფლორისტის დამატება</button>
     <div id="staff-list" class="staff-list"></div>
     <h3 class="sec-h">სარეზერვო ასლები</h3>
     <p class="lead bk-lead">ბაზის ასლი ყოველდღე თავისით კეთდება, დღის პირველ შესვლაზე. ინახება ბოლო 30 დღე და 12 თვე. ასლს მხოლოდ თქვენ ხედავთ.</p>
@@ -425,11 +383,11 @@
   <footer class="foot">მონაცემები დაცულ საერთო ბაზაში ინახება.</footer>
 </main>
 
-<button type="button" class="fab" id="fab-new" aria-label="ახალი შეკვეთა" hidden><svg class="ic"><use href="#i-plus"/></svg></button>
+<button type="button" class="fab" id="fab-new" aria-label="ახალი გაყიდვა" hidden><svg class="ic"><use href="#i-plus"/></svg></button>
 
 <nav class="tabbar" aria-label="ნავიგაცია">
   <button class="tab active" data-view="today"><svg class="ic"><use href="#i-home"/></svg><span>დღეს</span></button>
-  <button class="tab" data-view="orders"><svg class="ic"><use href="#i-board"/></svg><span>შეკვეთები</span></button>
+  <button class="tab" data-view="orders"><svg class="ic"><use href="#i-list"/></svg><span>გაყიდვები</span></button>
   <button class="tab" data-view="chat"><span class="tab-ic"><svg class="ic"><use href="#i-chat"/></svg><b class="tab-badge" id="chat-badge" hidden></b></span><span>ჩატი</span></button>
   <button class="tab" data-view="tasks"><span class="tab-ic"><svg class="ic"><use href="#i-task"/></svg><b class="tab-badge" id="tasks-badge" hidden></b></span><span>დავალებები</span></button>
   <button class="tab" data-view="more" aria-haspopup="dialog"><svg class="ic"><use href="#i-more"/></svg><span>მეტი</span></button>
@@ -510,14 +468,11 @@
     <label>სათაური<input id="tfm-title" type="text" maxlength="200" placeholder="მაგ., ვიტრინის მორთვა" required></label>
     <label>აღწერა <span class="opt">არასავალდებულო</span><textarea id="tfm-desc" rows="3" maxlength="2000" placeholder="დეტალები…"></textarea></label>
     <label>შემსრულებელი<select id="tfm-asg"></select></label>
-    <label>მაღაზია
-      <select id="tfm-shop"><option value="">ორივე მაღაზია</option><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
-    </label>
     <label>ვადა <span class="opt">არასავალდებულო</span><input id="tfm-due" type="datetime-local"></label>
     <label>პრიორიტეტი
       <select id="tfm-prio"><option value="normal">ჩვეულებრივი</option><option value="important">მნიშვნელოვანი</option><option value="urgent">სასწრაფო</option></select>
     </label>
-    <label>შეკვეთა <span class="opt">არასავალდებულო</span><select id="tfm-order"></select></label>
+    <label>გაყიდვა <span class="opt">არასავალდებულო</span><select id="tfm-order"></select></label>
     <label class="chk"><input id="tfm-photo" type="checkbox"><span class="box"></span><span>ფოტო სავალდებულოა <small class="hint">ფოტოს გარეშე დავალებას ვერ მონიშნავენ შესრულებულად.</small></span></label>
     <small class="err" id="tfm-err"></small>
     <div class="actions">
@@ -574,9 +529,6 @@
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <label>სახელი<input id="clte-name" type="text" maxlength="60" placeholder="მაგ., გახსნა" required></label>
-    <label>მაღაზია
-      <select id="clte-shop"><option value="both">ორივე მაღაზია</option><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
-    </label>
     <div class="od-sec">კვირის დღეები</div>
     <div class="wd-row" id="clte-days"></div>
     <div class="grid2">
@@ -584,10 +536,6 @@
       <label>ვადა<input id="clte-due" type="time"></label>
     </div>
     <small class="hint">დაწყება და ვადა არასავალდებულოა. ვადის შემდეგ დაუსრულებელი ჩეკლისტი წითლდება.</small>
-    <div class="od-sec">ვის ეხება</div>
-    <label class="chk"><input id="clte-r-florist" type="checkbox"><span class="box"></span><span>ფლორისტი</span></label>
-    <label class="chk"><input id="clte-r-courier" type="checkbox"><span class="box"></span><span>კურიერი</span></label>
-    <small class="hint">მფლობელი და მენეჯერი ყველა ჩეკლისტს ხედავს.</small>
     <div class="od-sec">პუნქტები</div>
     <ol class="clte-items" id="clte-items"></ol>
     <button type="button" class="btn dashed full" id="clte-add"><svg class="ic"><use href="#i-plus"/></svg>პუნქტის დამატება</button>
@@ -609,9 +557,6 @@
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <label>თანამშრომელი<select id="shf-user" required></select></label>
-    <label>მაღაზია
-      <select id="shf-shop"><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
-    </label>
     <label>თარიღი<input id="shf-date" type="date" required></label>
     <div class="od-sec">მზა ცვლა</div>
     <div class="chips" id="shf-presets" role="tablist" aria-label="მზა ცვლები"></div>
@@ -637,11 +582,8 @@
       <h3>სწრაფი დამატება</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
-    <p class="hint">აირჩიეთ თანამშრომელი, მაღაზია, კვირის დღეები და საათები. ცვლები ამ კვირის შესაბამის დღეებზე დაემატება.</p>
+    <p class="hint">აირჩიეთ თანამშრომელი, კვირის დღეები და საათები. ცვლები ამ კვირის შესაბამის დღეებზე დაემატება.</p>
     <label>თანამშრომელი<select id="shr-user" required></select></label>
-    <label>მაღაზია
-      <select id="shr-shop"><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select>
-    </label>
     <div class="od-sec">კვირის დღეები</div>
     <div class="wd-row" id="shr-days"></div>
     <div class="od-sec">მზა ცვლა</div>
@@ -699,17 +641,13 @@
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <p class="field-l">როცა</p>
-    <label>ხდება<select id="au-trigger"><option value="order_status">შეკვეთის სტატუსი იცვლება</option><option value="order_created">იქმნება ახალი შეკვეთა</option></select></label>
-    <label id="au-status-l">ახალი სტატუსი<select id="au-status"></select></label>
-    <div class="grid2">
-      <label>მაღაზია<select id="au-shop"><option value="">ნებისმიერი</option><option value="mono">Mono Flowers</option><option value="friends">Friends Flower Shop</option></select></label>
-      <label>მიტანა<select id="au-delivery"><option value="">ნებისმიერი</option><option value="delivery">მიტანით</option><option value="pickup">თვითგატანით</option></select></label>
-    </div>
+    <label>ხდება<select id="au-trigger"><option value="order_created">ახალი გაყიდვა იწერება</option><option value="order_status">მდგომარეობა იცვლება</option></select></label>
+    <label id="au-status-l">ახალი მდგომარეობა<select id="au-status"></select></label>
     <p class="field-l">მაშინ</p>
-    <label>მოქმედება<select id="au-action"><option value="assign">მიანიჭე თანამშრომელს</option><option value="notify">შეატყობინე თანამშრომელს</option><option value="task">შექმენი დავალება</option></select></label>
+    <label>მოქმედება<select id="au-action"><option value="notify">შეატყობინე თანამშრომელს</option><option value="task">შექმენი დავალება</option></select></label>
     <label id="au-task-l">დავალების სათაური<input id="au-task" type="text" maxlength="200" placeholder="მაგ., ბარათის დაწერა"></label>
-    <label id="au-user-l"><span>ვის მიენიჭოს</span><select id="au-user"></select></label>
-    <label id="au-due-l">დავალების ვადა<select id="au-due"><option value="">შეკვეთის მიტანის დრო</option><option value="0">მაშინვე</option><option value="15">15 წუთში</option><option value="30">30 წუთში</option><option value="60">1 საათში</option><option value="120">2 საათში</option><option value="1440">ხვალ ამავე დროს</option></select></label>
+    <label id="au-user-l"><span>ვის შეატყობინოს</span><select id="au-user"></select></label>
+    <label id="au-due-l">დავალების ვადა<select id="au-due"><option value="">წინასწარი შეკვეთის დრო</option><option value="0">მაშინვე</option><option value="15">15 წუთში</option><option value="30">30 წუთში</option><option value="60">1 საათში</option><option value="120">2 საათში</option><option value="1440">ხვალ ამავე დროს</option></select></label>
     <small class="err" id="au-err"></small>
     <div class="actions">
       <button type="button" class="btn ghost" data-close>გაუქმება</button>
@@ -741,11 +679,11 @@
   </form>
 </dialog>
 
-<!-- შეკვეთის დეტალები: სტატუსი, შემსრულებელი, ისტორია -->
+<!-- გაყიდვის ბარათი -->
 <dialog id="dlg-order">
   <div class="dlg">
     <div class="dlg-h">
-      <h3 id="od-title">შეკვეთა</h3>
+      <h3 id="od-title">გაყიდვა</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div id="od-body"></div>
@@ -790,7 +728,7 @@
 <dialog id="dlg-user">
   <form class="dlg" id="user-form" autocomplete="off" novalidate>
     <div class="dlg-h">
-      <h3 id="user-title">თანამშრომლის დამატება</h3>
+      <h3 id="user-title">ფლორისტის დამატება</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <label>სახელი<input id="u-name" type="text" maxlength="60" placeholder="მაგ., ნინო" required></label>
@@ -798,25 +736,7 @@
       <input id="u-login" type="text" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="მაგ., nino" required>
       <small class="hint">ლათინური ასოები, ციფრები, წერტილი, ტირე ან ქვედა ტირე.</small>
     </label>
-    <div class="grid2">
-      <label>როლი
-        <select id="u-role">
-          <option value="florist">ფლორისტი</option>
-          <option value="courier">კურიერი</option>
-          <option value="manager">მენეჯერი</option>
-          <option value="owner">მფლობელი</option>
-        </select>
-      </label>
-      <label>მაღაზია
-        <select id="u-shop">
-          <option value="mono">Mono Flowers</option>
-          <option value="friends">Friends Flower Shop</option>
-          <option value="both">ორივე მაღაზია</option>
-        </select>
-      </label>
-    </div>
-    <p class="hint role-hint" id="u-role-hint"></p>
-    <label id="u-pw-wrap">პაროლი
+    <label id="u-pw-wrap">პაროლი <span class="opt">შეგიძლიათ მოგვიანებით დააყენოთ</span>
       <span class="pw-row"><input id="u-pw" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="მინიმუმ 8 სიმბოლო"><button type="button" class="btn ghost sm" data-gen="u-pw">შექმნა</button></span>
     </label>
     <small class="err" id="user-err"></small>

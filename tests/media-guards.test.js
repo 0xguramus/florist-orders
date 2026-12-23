@@ -7,7 +7,7 @@ const up = (t, who, path) => t.call(who, 'POST', `${path}?name=a.jpg&type=image%
 
 async function setup() {
   const t = await makeApp();
-  const owner = await t.user('owner'), mgr = await t.user('manager'), a = await t.user('florist'), b = await t.user('florist');
+  const owner = await t.user('owner'), a = await t.user('florist'), b = await t.user('florist');
   // ფლორისტი A-ს დავალება, A ტვირთავს დამადასტურებელ ფოტოს
   const task = (await t.call(a, 'POST', '/api/tasks', { body: { title: 'ვიტრინა' } })).body.task;
   const tp = await up(t, a, `/api/tasks/${task.id}/photos`);
@@ -20,12 +20,12 @@ async function setup() {
   // ჩვეულებრივი საცავის ფოტო
   const g = await up(t, a, '/api/media');
   assert.equal(g.status, 201, JSON.stringify(g.body));
-  return { t, db: t.db, owner, mgr, a, b, task, taskPhoto: tp.body.photo.id, clPhoto: cp.body.photo.id, gallery: g.body.item.id, itemId: item.id };
+  return { t, db: t.db, owner, a, b, task, taskPhoto: tp.body.photo.id, clPhoto: cp.body.photo.id, gallery: g.body.item.id, itemId: item.id };
 }
 
 test('task and checklist photos are hidden from the shared media address', async () => {
   const s = await setup();
-  for (const who of [s.a, s.b, s.mgr, s.owner]) for (const id of [s.taskPhoto, s.clPhoto]) {
+  for (const who of [s.a, s.b, s.owner]) for (const id of [s.taskPhoto, s.clPhoto]) {
     assert.equal((await s.t.call(who, 'GET', `/api/media/${id}/file`, { json: false })).status, 404);
     assert.equal((await s.t.call(who, 'GET', `/api/media/${id}/thumb`, { json: false })).status, 404);
   }
@@ -60,18 +60,18 @@ test('gallery list leaves out task and checklist photos', async () => {
   assert.equal(r.body.stats.photos, 1);
 });
 
-test('only the uploader or a manager can replace a gallery thumbnail', async () => {
+test('only the uploader or the owner can replace a gallery thumbnail', async () => {
   const s = await setup();
   assert.equal((await s.t.call(s.b, 'PUT', `/api/media/${s.gallery}/thumb`, { body: JPEG })).status, 403);
   assert.equal((await s.t.call(s.a, 'PUT', `/api/media/${s.gallery}/thumb`, { body: JPEG })).status, 200);
-  assert.equal((await s.t.call(s.mgr, 'PUT', `/api/media/${s.gallery}/thumb`, { body: JPEG })).status, 200);
+  assert.equal((await s.t.call(s.owner, 'PUT', `/api/media/${s.gallery}/thumb`, { body: JPEG })).status, 200);
   assert.equal((await s.t.call(s.a, 'GET', `/api/media/${s.gallery}/thumb`, { json: false })).status, 200);
   assert.equal(s.t.r2.keys('t/').length, 1, 'old thumbnail is removed');
 });
 
-test('gallery delete rules are unchanged: florist only own, manager any', async () => {
+test('gallery delete rules are unchanged: florist only own, owner any', async () => {
   const s = await setup();
   assert.equal((await s.t.call(s.b, 'DELETE', `/api/media/${s.gallery}`)).status, 403);
-  assert.equal((await s.t.call(s.mgr, 'DELETE', `/api/media/${s.gallery}`)).status, 200);
+  assert.equal((await s.t.call(s.owner, 'DELETE', `/api/media/${s.gallery}`)).status, 200);
   assert.equal((await s.t.call(s.a, 'GET', `/api/media/${s.gallery}/file`, { json: false })).status, 404);
 });

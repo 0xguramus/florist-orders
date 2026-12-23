@@ -12,8 +12,8 @@ export const onRequestPut = handler(async ({ params, request, env, data }) => {
     if (cur.userId !== t.userId) await requireUser(db, t.userId); // ახალ გათიშულს ვერ გადავაკუთვნებთ
   }
   const overlaps = await findOverlaps(db, { ...t, excludeId: id });
-  await db.prepare(`UPDATE shifts SET user_id = ?, shop = ?, date = ?, start_time = ?, end_time = ?, note = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?`)
-    .bind(t.userId, t.shop, t.date, t.start, t.end, t.note, data.user.id, id).run();
+  await db.prepare(`UPDATE shifts SET user_id = ?, date = ?, start_time = ?, end_time = ?, note = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?`)
+    .bind(t.userId, t.date, t.start, t.end, t.note, data.user.id, id).run();
   return json({ shift: await getShift(db, id), overlaps });
 });
 

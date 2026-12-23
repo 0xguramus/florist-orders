@@ -1,5 +1,6 @@
 // ცვლების განრიგი: ვალიდაცია, კვირის ანგარიში (ორშაბათი–კვირა, თბილისის დროით), გადაფარვის შემოწმება.
 import { HttpError } from './db.js';
+import { SHOP } from './shop.js';
 import { isDate, dayShift, weekdayOf, tbilisiToday, dayDiff } from './checklists.js';
 
 export { isDate, dayShift, weekdayOf, tbilisiToday, dayDiff };
@@ -15,24 +16,22 @@ export const parseTime = (v, label) => {
 export const weekStart = d => dayShift(d, -((weekdayOf(d) + 6) % 7));
 export const weekDays = mon => Array.from({ length: 7 }, (_, i) => dayShift(mon, i));
 
-const SHOPS = ['mono', 'friends'];
 export const shiftOut = s => ({
   id: s.id, userId: s.user_id, name: s.name, role: s.role ?? null,
-  shop: s.shop, date: s.date, start: s.start_time, end: s.end_time, note: s.note || '',
+  date: s.date, start: s.start_time, end: s.end_time, note: s.note || '',
 });
 export const presetOut = p => ({ id: p.id, name: p.name, start: p.start_time, end: p.end_time, sort: p.sort });
 
 export function parseShift(b) {
   const userId = Number(b?.userId);
   if (!Number.isInteger(userId) || userId < 1) throw new HttpError(400, 'აირჩიეთ თანამშრომელი.');
-  if (!SHOPS.includes(b?.shop)) throw new HttpError(400, 'აირჩიეთ მაღაზია.');
   if (!isDate(b?.date)) throw new HttpError(400, 'თარიღი არასწორია.');
   const start = parseTime(b?.start ?? b?.startTime, 'დაწყების დრო');
   const end = parseTime(b?.end ?? b?.endTime, 'დასრულების დრო');
   if (start >= end) throw new HttpError(400, 'დასრულების დრო დაწყების დროზე გვიან უნდა იყოს.');
   const note = String(b?.note ?? '').trim().replace(/\s+/g, ' ');
   if (note.length > 200) throw new HttpError(400, 'შენიშვნა ძალიან გრძელია (მაქსიმუმ 200 სიმბოლო).');
-  return { userId, shop: b.shop, date: b.date, start, end, note };
+  return { userId, date: b.date, start, end, note };
 }
 
 export function parsePreset(b) {
@@ -56,7 +55,7 @@ export function parseRange(url) {
   return { from, to };
 }
 
-const SEL = `SELECT s.id, s.user_id, u.name, u.role, s.shop, s.date, s.start_time, s.end_time, s.note
+const SEL = `SELECT s.id, s.user_id, u.name, u.role, s.date, s.start_time, s.end_time, s.note
   FROM shifts s JOIN users u ON u.id = s.user_id`;
 
 export async function loadRange(db, from, to) {
@@ -74,7 +73,7 @@ export async function findOverlaps(db, { userId, date, start, end, excludeId = 0
 }
 
 export async function requireUser(db, id, { mustBeActive = true } = {}) {
-  const u = await db.prepare('SELECT id, name, role, shop, active FROM users WHERE id = ?').bind(id).first();
+  const u = await db.prepare('SELECT id, name, role, active FROM users WHERE id = ?').bind(id).first();
   if (!u) throw new HttpError(400, 'თანამშრომელი ვერ მოიძებნა.');
   if (mustBeActive && !u.active) throw new HttpError(400, 'გათიშულ თანამშრომელს ცვლა ვერ დაენიშნება.');
   return u;
@@ -87,7 +86,7 @@ export async function getShift(db, id) {
 }
 
 export async function insertShift(db, t, by) {
-  const r = await db.prepare(`INSERT INTO shifts (user_id, shop, date, start_time, end_time, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(t.userId, t.shop, t.date, t.start, t.end, t.note, by).first();
+  const r = await db.prepare(`INSERT INTO shifts (user_id, shop, date, start_time, end_time, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(t.userId, SHOP, t.date, t.start, t.end, t.note, by).first();
   return r.id;
 }
 
@@ -96,5 +95,5 @@ export async function loadPresets(db) {
   return results.map(presetOut);
 }
 
-// ზუსტი დუბლიკატი (იგივე ადამიანი, მაღაზია, დღე და საათები) — კოპირებისას/გამეორებისას გამოტოვდება
-export const stamp = s => `${s.userId}:${s.shop}:${s.date}:${s.start}:${s.end}`;
+// ზუსტი დუბლიკატი (იგივე ადამიანი, დღე და საათები) — კოპირებისას/გამეორებისას გამოტოვდება
+export const stamp = s => `${s.userId}:${s.date}:${s.start}:${s.end}`;
