@@ -7,7 +7,7 @@ import { loadRange } from '../_lib/shifts.js';
 export const onRequestGet = handler(async ({ env, data }) => {
   const date = tbilisiToday();
   const [all, runs, today] = await Promise.all([
-    loadAll(env.DB, data.user.role),
+    loadAll(env.DB),
     loadDay(env.DB, data.user, date),
     loadRange(env.DB, date, date),
   ]);

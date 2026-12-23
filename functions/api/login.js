@@ -1,6 +1,6 @@
 import { ensureSchema, HttpError } from '../_lib/db.js';
 import { makeToken, sessionCookie, verifyPassword, DUMMY_HASH } from '../_lib/auth.js';
-import { publicUser, normLogin, userKey, LEGACY_LOGIN, FAIL_WINDOW_MS, MAX_FAILS_IP, MAX_FAILS_USER } from '../_lib/users.js';
+import { publicUser, normLogin, userKey, LEGACY_LOGIN, NO_PASSWORD, FAIL_WINDOW_MS, MAX_FAILS_IP, MAX_FAILS_USER } from '../_lib/users.js';
 
 const BAD = 'მომხმარებლის სახელი ან პაროლი არასწორია.';
 
@@ -42,8 +42,9 @@ export async function onRequestPost({ request, env }) {
   if (login === LEGACY_LOGIN || (!login && alone)) user = await db.prepare(`SELECT * FROM users WHERE role = 'owner' ORDER BY id LIMIT 1`).first();
   else if (login) user = await db.prepare('SELECT * FROM users WHERE login = ?').bind(login).first();
 
-  // უცნობი ლოგინისთვისაც იგივე დროის ხარჯვა (არსებობა დროით არ გამოჩნდეს)
-  const ok = await verifyPassword(password, user ? user.pw_hash : DUMMY_HASH);
+  // უცნობი (ან ჯერ უპაროლო) ლოგინისთვისაც იგივე დროის ხარჯვა (არსებობა დროით არ გამოჩნდეს)
+  const noPw = !user || user.pw_hash === NO_PASSWORD;
+  const ok = await verifyPassword(password, noPw ? DUMMY_HASH : user.pw_hash) && !noPw;
   if (!user || !ok) {
     await db.batch([
       db.prepare('INSERT INTO login_failures (ip, ts) VALUES (?, ?)').bind(ip, now),

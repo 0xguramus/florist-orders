@@ -33,19 +33,6 @@ test('assigning an order notifies the assignee, not the actor; status changes re
   assert.equal((await mine(t, other)).unread, 0);
 });
 
-test('a ready delivery order notifies couriers of that shop; pickup does not', async () => {
-  const { t, owner, fid } = await setup();
-  const cMono = await t.user('courier', { shop: 'mono' }), cFriends = await t.user('courier', { shop: 'friends' }), cBoth = await t.user('courier');
-  await t.call(owner, 'POST', '/api/orders', { body: order(fid, { number: 601, shop: 'mono', delivery: 'delivery', address: 'რუსთაველის 1', status: 'ready' }) });
-  await t.call(owner, 'POST', '/api/orders', { body: order(fid, { number: 602, shop: 'mono', delivery: 'pickup', status: 'ready' }) });
-  const m = await mine(t, cMono);
-  assert.equal(m.unread, 1);
-  assert.equal(m.items[0].kind, 'order_ready');
-  assert.equal(m.items[0].body, 'რუსთაველის 1');
-  assert.equal((await mine(t, cBoth)).unread, 1);
-  assert.equal((await mine(t, cFriends)).unread, 0);
-});
-
 test('tasks: assigned, commented, done; deleting the task removes its notifications', async () => {
   const { t, owner, florist } = await setup();
   const task = (await t.call(owner, 'POST', '/api/tasks', { body: { title: 'ვიტრინის მოწყობა', assigneeId: florist.id } })).body.task;

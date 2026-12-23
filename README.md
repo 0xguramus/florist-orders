@@ -1,15 +1,35 @@
 # FLOWTRACKER (florist-orders)
 
-Order log for the flower shop with staff accounts and roles. Cloudflare Pages + Pages Functions + D1 (+ R2 for the media storage).
+Sales log for one flower shop with staff accounts and roles. Cloudflare Pages + Pages Functions + D1 (+ R2 for the media storage).
 
 - `public/` — static site (output directory)
 - `functions/_middleware.js` — protects everything except `/login`, `/fonts/*`, `/api/login`, `/api/logout`; checks the session against the DB (user exists, active, session version) and enforces role permissions (`functions/_lib/perm.js`) on every `/api` call
 - `functions/api/` — `orders` (GET, POST, PUT/DELETE `/:id`), `flowers` (GET, POST, PUT/DELETE `/:id`), `writeoffs` (ჩამოწერა: GET, POST, GET/PUT/DELETE `/:id`), `bootstrap` (GET: flowers + orders + write-offs in one D1 batch), `login`, `logout`, `me` (GET current user, POST `me/password`), `users` (owner only: GET, POST, PUT/DELETE `/:id`), `backups` (owner only: GET, POST, `/file`), `media` (საცავი: list, upload, `multipart/*` for large files, `/:id/file` with Range, `/:id/thumb`, PATCH note, DELETE)
 - `schema.sql` — reference schema; tables are created automatically on the first request
 
+## Current version: one shop, sales, two roles
+This section describes the app as it works now. The phase and part sections further down are the development history: they still explain the tables and endpoints, but wherever they mention two shops, managers, couriers or the Kanban board, this section wins.
+
+- **One shop.** Nothing on the screen or in the API mentions a shop. The `shop` columns stay in the database untouched, so older rows keep their value; they are no longer read. New shifts and checklist runs, whose `shop` column is NOT NULL, get the constant from `functions/_lib/shop.js`. A checklist has one run per day; an unticked run left over from the second shop is hidden, a ticked one still shows. A `shop` sent by an old cached client is ignored.
+- **Two roles**: `owner` and `florist`. `manager` and `courier` remain only in the old CHECK constraint; such accounts cannot be created and have no rights.
+- **Sales („გაყიდვები“).** The table is still called `orders` and the address `/api/orders`. The six stored statuses are shown as three: მოსამზადებელი (`new`, `assembling`, `ready`, `shipped`), გაყიდულია (`delivered`), გაუქმებულია (`cancelled`). An ordinary sale is saved as `delivered` at once. A pre-order („წინასწარი შეკვეთა“) is saved as `new` with a due time and waits under „მოსამზადებელი“ until somebody presses „გაიყიდა“; sold before its day, it moves to today. Only `delivered` rows count in the summary and the day overview.
+- **Accounts without a password.** The owner can add a florist with a name and a username only (`pw_hash = 'none'`). Nobody can sign in to such an account until the owner sets a password on „თანამშრომლები“ with „პაროლის დაყენება“.
+- **Chat** has one channel, „მთელი გუნდი“, and one conversation per sale. Messages in the former shop channels stay in the database.
+- **Automations**: when a sale is recorded or its state changes, notify somebody or create a task.
+- The simplification itself changed no schema; the stock link below added one nullable column (v15).
+
+### Stock from FlowApp (read only, schema v15)
+- **What the florist sees**: in the sale form the flower list starts with „მარაგშია“ and a quantity next to each name, then what has run out, then flowers FlowApp does not track. Under each row: how much is in stock, and a warning when a new sale asks for more. It never blocks saving. Pre-orders and edits get no warning.
+- **Where it comes from**: a second D1 binding, `STOCK_DB`, pointing at FlowApp's database (Pages project settings, **production only**; no secret). `functions/_lib/stock.js` is the only file that uses it, with one fixed `SELECT`; `tests/stock.test.js` checks that. D1 has no read-only bindings, so keep it that way: nothing here may write to FlowApp.
+- **Same number as FlowApp**: live batches (`qty_remaining_x10`) minus allocations marked `estimated`, active flowers and greenery only. If FlowApp changes how it computes stock, change `STOCK_SQL` too. Costs and prices are not read at all.
+- **Freshness**: `GET /api/stock` reads FlowApp directly, with no cache. The form asks when it opens and once a minute while it stays open, and shows the time.
+- **FlowApp down** (error or no answer in 4 s → 503): the form keeps the last numbers with their time and says so; sales save as usual. **No binding** → `connected: false` and the app does not mention stock.
+- **Matching**: `flowers.stock_id` = FlowApp product id set by the owner in „ყვავილების სია“, `''` = deliberately none, NULL = matched by name (flags and common English names are translated; only an unambiguous pair counts). A FlowApp flower with no match appears under its own name and joins the list when somebody picks it.
+- A sale recorded here does **not** reduce FlowApp's stock.
+
 ## Cloudflare Pages settings
 - Framework preset: None · Build command: *(empty)* · Build output directory: `public` · Root directory: *(empty)*
-- Bindings: D1 database → variable name `DB`; R2 bucket `florist-orders-media` → variable name `MEDIA` (production and preview)
+- Bindings: D1 database → variable name `DB`; R2 bucket `florist-orders-media` → variable name `MEDIA` (production and preview); FlowApp's D1 database → variable name `STOCK_DB` (production only, read only)
 - Variables (secret): `SESSION_SECRET` (32+ random bytes) and `APP_PASSWORD` (only the *initial* owner password: read once by the v6 migration, never used for login afterwards; the owner can change their password in the app)
 - Compatibility date: 2025-10-01 or later
 
@@ -40,27 +60,21 @@ npx wrangler pages dev public --d1 DB=florist-local --binding APP_PASSWORD=test 
 - **Attribution**: `orders`, `write_offs`, `media` have nullable `created_by` / `updated_by` (user ids). Old rows stay NULL (shown blank); the API returns `cb/cbn/ub/ubn` (id and name) and the UI shows „დაამატა: …“ (and „შეცვალა: …“ when someone else edited).
 
 ### Permissions matrix (enforced server-side in `functions/_lib/perm.js`; deny by default)
-| Action | owner | manager | florist | courier |
-|---|---|---|---|---|
-| View orders, flower list | ✓ | ✓ | ✓ | ✓ (read-only) |
-| View write-offs, summary, media | ✓ | ✓ | ✓ | ✗ |
-| Create / edit orders, write-offs; upload / edit media notes | ✓ | ✓ | ✓ | ✗ |
-| Delete orders, write-offs, media | any | any | only own (never old rows with created_by NULL) | ✗ |
-| Add a flower to the list | ✓ | ✓ | ✓ | ✗ |
-| Rename / remove flowers | ✓ | ✓ | ✗ | ✗ |
-| Manage users (add, edit, deactivate, reset password, delete unused) | ✓ | ✗ | ✗ | ✗ |
-| List, create and download database backups | ✓ | ✗ | ✗ | ✗ |
-| Team chat: „მთელი გუნდი“ channel | ✓ | ✓ | ✓ | ✓ |
-| Team chat: shop channels (Mono / Friends) | both | both | own shop (or both) | own shop (or both) |
-| Team chat: order threads | ✓ | ✓ | ✓ | only while the order is ready or shipped |
-| Notifications (bell): own only | ✓ | ✓ | ✓ | ✓ |
-| Activity log (who did what, by day) | ✓ | ✓ | ✗ | ✗ |
-| Automations (when-then rules for orders) | ✓ | ✓ | ✗ | ✗ |
-| Edit a chat message | own | own | own | own |
-| Delete a chat message | any | any | own | own |
-| Change own password | ✓ | ✓ | ✓ | ✓ |
+| Action | owner | florist |
+|---|---|---|
+| View sales, flower list, write-offs, summary, media | ✓ | ✓ |
+| Create / edit sales, write-offs; upload media | ✓ | ✓ |
+| Delete sales, write-offs, media | any | only own (never old rows with created_by NULL) |
+| Add a flower to the list | ✓ | ✓ |
+| Rename / remove flowers | ✓ | ✗ |
+| Manage users (add, edit, deactivate, set password, delete unused) | ✓ | ✗ |
+| List, create and download database backups | ✓ | ✗ |
+| Day overview, activity log, automations, checklist templates and history | ✓ | ✗ |
+| Plan shifts | ✓ | ✗ (can view) |
+| Team chat, notifications (own), own password | ✓ | ✓ |
+| Delete a chat message | any | own |
 
-Managers cannot manage users at all (simplest rule: only the owner creates accounts). Safeguards: nobody can deactivate, demote or delete themselves, the last active owner cannot be removed, a user who ever created or edited a record can only be deactivated (not deleted) so history keeps the name.
+Safeguards: nobody can deactivate, demote or delete themselves, the last active owner cannot be removed, a user who ever created or edited a record can only be deactivated (not deleted) so history keeps the name.
 
 ## Order board (phase 2, schema v7)
 - **New order columns** (added by guarded `ALTER TABLE`): `status` (`new | assembling | ready | shipped | delivered | cancelled`, labels ახალი / აწყობაშია / მზადაა / გაგზავნილია / ჩაბარებულია / გაუქმებულია), `assignee_id` (users.id), `due_at` (ISO UTC, delivery / ready-by time), `shop` (`mono | friends | NULL`). The `status` column default is `'delivered'`, so every pre-existing order became ჩაბარებულია without any row being rewritten.

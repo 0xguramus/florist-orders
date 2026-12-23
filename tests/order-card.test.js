@@ -5,9 +5,9 @@ import { makeApp } from './helpers/app.js';
 
 async function setup() {
   const t = await makeApp();
-  const owner = await t.user('owner'), florist = await t.user('florist'), courier = await t.user('courier');
+  const owner = await t.user('owner'), florist = await t.user('florist');
   const flower = (await t.call(owner, 'GET', '/api/flowers')).body.flowers?.[0] ?? (await t.db.prepare('SELECT id FROM flowers LIMIT 1').first());
-  return { t, owner, florist, courier, fid: flower.id };
+  return { t, owner, florist, fid: flower.id };
 }
 const base = (fid, extra = {}) => ({ date: '2026-12-12', items: [{ flowerId: fid, qty: 5 }], ...extra });
 const FULL = {
@@ -15,8 +15,8 @@ const FULL = {
   delivery: 'delivery', address: 'ვაჟა-ფშაველას 12, ბინა 4', dueAt: '2026-12-12T10:00:00Z', dueEnd: '2026-12-12T12:00:00Z', paid: true, cardText: 'გილოცავ!\nშენი თ.',
 };
 
-test('create and read back all card fields; couriers do not get the customer or the card text', async () => {
-  const { t, owner, florist, courier, fid } = await setup();
+test('create and read back all card fields', async () => {
+  const { t, owner, florist, fid } = await setup();
   const r = await t.call(florist, 'POST', '/api/orders', { body: base(fid, { ...FULL, status: 'ready' }) });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const o = r.body.order;
@@ -28,20 +28,6 @@ test('create and read back all card fields; couriers do not get the customer or 
   assert.equal(o.dueEnd, '2026-12-12T12:00:00.000Z');
   assert.equal(o.paid, true);
   assert.equal(o.cardText, 'გილოცავ!\nშენი თ.');
-  const asCourier = (await t.call(courier, 'GET', '/api/bootstrap')).body.orders.find(x => x.id === o.id);
-  assert.equal(asCourier.customerName, '');
-  assert.equal(asCourier.customerPhone, '');
-  assert.equal(asCourier.cardText, '');
-  assert.equal(asCourier.recipientPhone, '599-11-22-33');
-  assert.equal(asCourier.address, 'ვაჟა-ფშაველას 12, ბინა 4');
-  assert.equal(asCourier.paid, true);
-  // კურიერი „ჩაბარებულზე“ გადაიყვანს — პასუხი მოდის, მომხმარებლის მონაცემების გარეშე
-  await t.call(courier, 'PATCH', `/api/orders/${o.id}`, { body: { status: 'shipped' } });
-  const d = await t.call(courier, 'PATCH', `/api/orders/${o.id}`, { body: { status: 'delivered' } });
-  assert.equal(d.status, 200, JSON.stringify(d.body));
-  assert.equal(d.body.order.status, 'delivered');
-  assert.equal(d.body.order.customerPhone, '');
-  assert.equal((await t.call(courier, 'PATCH', `/api/orders/${o.id}`, { body: { paid: false } })).status, 404);
   const own = (await t.call(owner, 'GET', `/api/orders/${o.id}`)).body.order;
   assert.equal(own.customerPhone, '+995 555 12 34 56');
 });
@@ -93,12 +79,4 @@ test('moving the delivery time drops an old window end; paid via PATCH goes to h
   assert.equal(paid.length, 1);
   assert.equal(paid[0].from, '1');
   assert.equal(paid[0].to, '0');
-});
-
-test('courier can close a ready pickup order without the shipped step', async () => {
-  const t = await makeApp(); const owner = await t.user('owner'), courier = await t.user('courier');
-  const fl = (await t.call(owner, 'GET', '/api/flowers')).body; const id = (fl.flowers || fl)[0].id;
-  const made = await t.call(owner, 'POST', '/api/orders', { body: { date: '2026-12-22', items: [{ flowerId: id, qty: 3 }], status: 'ready', delivery: 'pickup' } });
-  const r = await t.call(courier, 'PATCH', `/api/orders/${made.body.order.id}`, { body: { status: 'delivered' } });
-  assert.equal(r.status, 200); assert.equal(r.body.order.status, 'delivered');
 });

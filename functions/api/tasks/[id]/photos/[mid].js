@@ -13,15 +13,15 @@ export const onRequestGet = handler(async ({ params, request, env }) => {
   return serveObject(env, request, { key: row.r2_key, size: row.size, mime: row.mime, filename: row.filename, download: false, cache: 'private, max-age=86400' });
 });
 
-// DELETE /api/tasks/:id/photos/:mid — მფლობელი/მენეჯერი ნებისმიერს; სხვა — მხოლოდ თავისას და მხოლოდ სანამ დავალება შესრულებული არ არის
+// DELETE /api/tasks/:id/photos/:mid — მფლობელი ნებისმიერს; სხვა — მხოლოდ თავისას და მხოლოდ სანამ დავალება შესრულებული არ არის
 export const onRequestDelete = handler(async ({ params, env, data }) => {
   const id = parseId(params.id), mid = parseId(params.mid), db = env.DB, user = data.user;
   const task = await getTaskRow(db, id);
   const row = await db.prepare(LINKED).bind(id, mid).first();
   if (!row) throw gone();
   if (!isMgr(user)) {
-    if (row.created_by !== user.id) throw forbidden('სხვის ატვირთულ ფოტოს მხოლოდ მენეჯერი ან მფლობელი წაშლის.');
-    if (task.status === 'done') throw forbidden('შესრულებული დავალების ფოტოს წაშლა მხოლოდ მენეჯერს ან მფლობელს შეუძლია.');
+    if (row.created_by !== user.id) throw forbidden('სხვის ატვირთულ ფოტოს მხოლოდ მფლობელი წაშლის.');
+    if (task.status === 'done') throw forbidden('შესრულებული დავალების ფოტოს წაშლა მხოლოდ მფლობელს შეუძლია.');
   }
   await dropPhotos(env, db, 'task_id = ? AND media_id = ?', [id, mid]);
   return json({ ok: true });

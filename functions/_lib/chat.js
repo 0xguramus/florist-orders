@@ -1,18 +1,16 @@
-// გუნდის ჩატი: არხები ('all' — ყველა, 'mono' / 'friends' — მაღაზიის გუნდი) და შეკვეთის საუბრები ('order:<id>').
+// გუნდის ჩატი: არხები ('all' — მთელი გუნდი) და გაყიდვის საუბრები ('order:<id>').
 // რეალურ დროში მუშაობა: ბრაუზერი ყოველ რამდენიმე წამში ეკითხება ახალ შეტყობინებებს (D1, დამატებითი სერვისის გარეშე).
-import { HttpError, forbidden } from './db.js';
+import { HttpError } from './db.js';
 import { removeMediaRows } from './media.js';
 
 export const MAX_BODY = 2000;
 export const MAX_MSG_PHOTOS = 4;
 export const PAGE = 50;
 export const UNREAD_DAYS = 30;   // წაუკითხავად მხოლოდ ბოლო 30 დღის შეტყობინებები ითვლება
-export const CHANNELS = ['all', 'mono', 'friends'];
-export const CHANNEL_NAMES = { all: 'მთელი გუნდი', mono: 'Mono Flowers', friends: 'Friends Flower Shop' };
+export const CHANNELS = ['all'];
+export const CHANNEL_NAMES = { all: 'მთელი გუნდი' };
 
 const iso = v => v ? String(v).replace(' ', 'T') + 'Z' : null;
-const isMgr = u => u.role === 'owner' || u.role === 'manager';
-const COURIER_STATUSES = ['ready', 'shipped'];
 
 export const notFoundMsg = () => new HttpError(404, 'შეტყობინება ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
 
@@ -25,26 +23,15 @@ export function parseChannel(v) {
   throw new HttpError(400, 'საუბარი ვერ მოიძებნა.');
 }
 
-// ვის შეუძლია არხის/საუბრის ნახვა (order — შეკვეთის მწკრივი { status, shop } ან null)
-export function userSees(user, info, order) {
-  if (info.kind === 'channel') {
-    if (info.ch === 'all' || isMgr(user)) return true;
-    return user.shop === 'both' || user.shop === info.ch;
-  }
-  if (!order) return false;
-  return user.role !== 'courier' || COURIER_STATUSES.includes(order.status);
-}
+const ORDER_ROW = `SELECT o.id, o.number, o.status, o.assignee_id, o.date FROM orders o WHERE o.id = ?`;
 
-const ORDER_ROW = `SELECT o.id, o.number, o.status, o.shop, o.assignee_id, o.date FROM orders o WHERE o.id = ?`;
-
-// ამოწმებს წვდომას და აბრუნებს { ch, kind, orderId?, order? }
+// საუბარს ყველა თანამშრომელი ხედავს. აბრუნებს { ch, kind, orderId?, order? }
 export async function openChannel(db, user, chRaw) {
   const info = parseChannel(chRaw);
   if (info.kind === 'order') {
     info.order = await db.prepare(ORDER_ROW).bind(info.orderId).first();
-    if (!info.order) throw new HttpError(404, 'შეკვეთა ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
+    if (!info.order) throw new HttpError(404, 'გაყიდვა ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
   }
-  if (!userSees(user, info, info.order)) throw forbidden('ამ საუბრის ნახვის უფლება არ გაქვთ.');
   return info;
 }
 
@@ -54,13 +41,13 @@ export function cleanBody(v) {
   return s;
 }
 
-// მოხსენიებები: მხოლოდ აქტიური თანამშრომლები, ვისაც ეს საუბარი ჩანს (საკუთარი თავი არ ითვლება)
+// მოხსენიებები: მხოლოდ აქტიური თანამშრომლები (საკუთარი თავი არ ითვლება)
 export async function resolveMentions(db, user, info, ids) {
   if (!Array.isArray(ids) || !ids.length) return [];
   const want = [...new Set(ids.map(Number).filter(n => Number.isInteger(n) && n > 0 && n !== user.id))].slice(0, 20);
   if (!want.length) return [];
-  const { results } = await db.prepare(`SELECT id, role, shop FROM users WHERE active = 1 AND id IN (${want.map(() => '?').join(',')})`).bind(...want).all();
-  return results.filter(u => userSees(u, info, info.order)).map(u => u.id);
+  const { results } = await db.prepare(`SELECT id FROM users WHERE active = 1 AND id IN (${want.map(() => '?').join(',')})`).bind(...want).all();
+  return results.map(u => u.id);
 }
 
 const MSG_COLS = `m.id, m.channel, m.user_id, u.name AS user_name, m.body, m.created_at, m.edited_at, m.deleted_at`;
@@ -112,7 +99,7 @@ export async function chatOverview(db, user) {
   const me = user.id;
   const recentCut = `datetime('now', '-${UNREAD_DAYS} days')`;
   const [chLastRes, lastRes, unreadRes, mineRes] = await db.batch([
-    db.prepare(`SELECT channel, MAX(id) AS last_id FROM chat_messages WHERE deleted_at IS NULL AND channel IN ('all','mono','friends') GROUP BY channel`),
+    db.prepare(`SELECT channel, MAX(id) AS last_id FROM chat_messages WHERE deleted_at IS NULL AND channel = 'all' GROUP BY channel`),
     db.prepare(`SELECT channel, MAX(id) AS last_id FROM chat_messages WHERE deleted_at IS NULL AND channel LIKE 'order:%' GROUP BY channel ORDER BY last_id DESC LIMIT 60`),
     db.prepare(`SELECT m.channel, COUNT(*) AS n, COUNT(mm.user_id) AS mentions FROM chat_messages m
       LEFT JOIN chat_reads r ON r.user_id = ?1 AND r.channel = m.channel
@@ -131,29 +118,24 @@ export async function chatOverview(db, user) {
   const orders = new Map();
   for (let i = 0; i < orderIds.length; i += 80) {
     const part = orderIds.slice(i, i + 80);
-    const { results } = await db.prepare(`SELECT id, number, status, shop, assignee_id, date FROM orders WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
+    const { results } = await db.prepare(`SELECT id, number, status, assignee_id, date FROM orders WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part).all();
     for (const o of results) orders.set(o.id, o);
   }
-  const visibleCh = [];
-  for (const ch of CHANNELS) if (userSees(user, { ch, kind: 'channel' })) visibleCh.push(ch);
-  const orderCh = [...new Set([...lastIds.keys(), ...unread.keys()])].filter(c => c.startsWith('order:')).filter(c => {
-    const o = orders.get(Number(c.slice(6)));
-    return o && userSees(user, { kind: 'order' }, o);
-  });
+  const orderCh = [...new Set([...lastIds.keys(), ...unread.keys()])].filter(c => c.startsWith('order:')).filter(c => orders.has(Number(c.slice(6))));
 
-  const ids = [...visibleCh, ...orderCh].map(c => lastIds.get(c)).filter(Boolean);
+  const ids = [...CHANNELS, ...orderCh].map(c => lastIds.get(c)).filter(Boolean);
   const lastRows = new Map();
   if (ids.length) {
     const { results } = await db.prepare(`SELECT ${MSG_COLS}, (SELECT COUNT(*) FROM chat_media cm WHERE cm.message_id = m.id) AS photo_count FROM ${MSG_FROM} WHERE m.id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
     for (const r of results) lastRows.set(r.channel, { id: r.id, byId: r.user_id, by: r.user_name, at: iso(r.created_at), body: r.body.slice(0, 140), photos: r.photo_count });
   }
   const counts = ch => { const u = unread.get(ch); return { unread: u ? u.n : 0, mentions: u ? u.mentions : 0 }; };
-  const channels = visibleCh.map(ch => ({ ch, name: CHANNEL_NAMES[ch], last: lastRows.get(ch) || null, ...counts(ch) }));
+  const channels = CHANNELS.map(ch => ({ ch, name: CHANNEL_NAMES[ch], last: lastRows.get(ch) || null, ...counts(ch) }));
   const threads = orderCh.map(ch => {
     const o = orders.get(Number(ch.slice(6)));
     const involved = o.assignee_id === me || involvedCh.has(ch) || (unread.get(ch)?.mentions > 0);
     const c = counts(ch);
-    return { ch, orderId: o.id, number: o.number, status: o.status, shop: o.shop, date: o.date, involved, last: lastRows.get(ch) || null, unread: involved ? c.unread : 0, mentions: c.mentions };
+    return { ch, orderId: o.id, number: o.number, status: o.status, date: o.date, involved, last: lastRows.get(ch) || null, unread: involved ? c.unread : 0, mentions: c.mentions };
   }).sort((a, b) => (b.last?.id || 0) - (a.last?.id || 0)).slice(0, 60);
   const total = channels.reduce((s, c) => s + c.unread, 0) + threads.reduce((s, t) => s + t.unread, 0);
   const mentions = channels.reduce((s, c) => s + c.mentions, 0) + threads.reduce((s, t) => s + t.mentions, 0);

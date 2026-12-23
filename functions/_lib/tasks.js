@@ -4,18 +4,15 @@ import { removeMediaRows, PHOTO_MAX } from './media.js';
 
 export const TASK_STATUSES = ['todo', 'doing', 'done'];
 export const PRIORITIES = ['normal', 'important', 'urgent'];
-export const TASK_SHOPS = ['mono', 'friends'];
 export const MAX_TASK_PHOTOS = 40;
 export { PHOTO_MAX };
 
-export const isMgr = u => u.role === 'owner' || u.role === 'manager';
+export const isMgr = u => u.role === 'owner';
 const has = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k);
 
-// „მისი მაღაზიის“ დავალება: მაღაზიის გარეშე დავალება ყველას ეხება; თანამშრომელი „both“ ორივე მაღაზიას ემსახურება
-export const shopMatches = (user, t) => !t.shop || user.shop === 'both' || user.shop === t.shop;
-// სტატუსის შეცვლა შეუძლია: მფლობელს/მენეჯერს ნებისმიერზე; სხვას — მხოლოდ თავისზე ან თავისი მაღაზიის შეუსაბამებელზე
-export const canChangeTask = (user, t) => isMgr(user) || t.assignee_id === user.id || (t.assignee_id == null && shopMatches(user, t));
-// რედაქტირება: მფლობელი/მენეჯერი ნებისმიერი; სხვა — მხოლოდ თავისივე შექმნილი და თავისთვის მინიჭებული
+// სტატუსის შეცვლა შეუძლია: მფლობელს ნებისმიერზე; ფლორისტს — თავისზე ან თავისუფალზე
+export const canChangeTask = (user, t) => isMgr(user) || t.assignee_id === user.id || t.assignee_id == null;
+// რედაქტირება: მფლობელი ნებისმიერი; ფლორისტი — მხოლოდ თავისივე შექმნილი და თავისთვის მინიჭებული
 export const canEditTask = (user, t) => isMgr(user) || (t.created_by === user.id && t.assignee_id === user.id);
 
 export function cleanTitle(v) {
@@ -38,11 +35,6 @@ export function parseTask(b) {
     if (b.assigneeId === null || b.assigneeId === '') out.assigneeId = null;
     else { const n = Number(b.assigneeId); if (!Number.isInteger(n) || n < 1) throw new HttpError(400, 'შემსრულებელი არასწორია.'); out.assigneeId = n; }
   }
-  if (has(b, 'shop')) {
-    if (b.shop === null || b.shop === '') out.shop = null;
-    else if (TASK_SHOPS.includes(b.shop)) out.shop = b.shop;
-    else throw new HttpError(400, 'მაღაზია არასწორია.');
-  }
   if (has(b, 'dueAt')) {
     if (b.dueAt === null || b.dueAt === '') out.dueAt = null;
     else {
@@ -58,7 +50,7 @@ export function parseTask(b) {
   if (has(b, 'photoRequired')) out.photoRequired = b.photoRequired ? 1 : 0;
   if (has(b, 'orderId')) {
     if (b.orderId === null || b.orderId === '') out.orderId = null;
-    else { const n = Number(b.orderId); if (!Number.isInteger(n) || n < 1) throw new HttpError(400, 'შეკვეთა არასწორია.'); out.orderId = n; }
+    else { const n = Number(b.orderId); if (!Number.isInteger(n) || n < 1) throw new HttpError(400, 'გაყიდვა არასწორია.'); out.orderId = n; }
   }
   if (has(b, 'status')) {
     if (!TASK_STATUSES.includes(b.status)) throw new HttpError(400, 'სტატუსი არასწორია.');
@@ -75,11 +67,11 @@ export async function resolveTaskAssignee(db, id, unchangedFrom) {
   return { id: u.id, name: u.name };
 }
 
-// დაკავშირებული შეკვეთა უნდა არსებობდეს (კურიერი მხოლოდ თავისთვის ხილულს მიაბამს)
-export async function checkOrderLink(db, user, orderId, unchangedFrom) {
+// დაკავშირებული გაყიდვა უნდა არსებობდეს
+export async function checkOrderLink(db, orderId, unchangedFrom) {
   if (orderId == null || orderId === unchangedFrom) return;
   const o = await db.prepare('SELECT status FROM orders WHERE id = ?').bind(orderId).first();
-  if (!o || (user.role === 'courier' && !['ready', 'shipped'].includes(o.status))) throw new HttpError(400, 'ეს შეკვეთა ვერ მოიძებნა.');
+  if (!o) throw new HttpError(400, 'ეს გაყიდვა ვერ მოიძებნა.');
 }
 
 export const notFoundTask = () => new HttpError(404, 'დავალება ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');

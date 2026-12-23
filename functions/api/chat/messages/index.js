@@ -29,7 +29,7 @@ export const onRequestGet = handler(async ({ request, env, data }) => {
     rows = results.slice(0, PAGE).reverse();
   }
   const read = await db.prepare('SELECT last_id FROM chat_reads WHERE user_id = ? AND channel = ?').bind(data.user.id, info.ch).first('last_id');
-  const order = info.order ? { id: info.order.id, number: info.order.number, status: info.order.status, shop: info.order.shop, date: info.order.date, assigneeId: info.order.assignee_id } : null;
+  const order = info.order ? { id: info.order.id, number: info.order.number, status: info.order.status, date: info.order.date, assigneeId: info.order.assignee_id } : null;
   return json({ ch: info.ch, order, messages: await withExtras(db, rows), more, readId: read || 0, now });
 });
 

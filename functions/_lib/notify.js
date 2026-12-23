@@ -1,6 +1,6 @@
 // შეტყობინებები (ზარი სათაურში). ვინ გააკეთა — actor_id (სახელი ბრაუზერში სათაურის ქვეშ ჩანს, ქართული ბრუნვის გარეშე).
 // ვის რა უნდა გაიგოს — შემსრულებლად დანიშვნა, მოხსენიება ჩატში, კომენტარი დავალებაზე,
-// შეკვეთის სტატუსის ცვლილება, მისატანი შეკვეთა კურიერებისთვის. ყოველთვის სერვერზე იქმნება, მომქმედს საკუთარი ქმედება არ ეცნობება.
+// გაყიდვის სტატუსის ცვლილება. ყოველთვის სერვერზე იქმნება, მომქმედს საკუთარი ქმედება არ ეცნობება.
 // link: 'order:12' | 'task:5' | 'chat:<არხი>@<შეტყობინების id>' — ბრაუზერი მისით ხსნის შესაბამის ადგილს.
 import { CHANNEL_NAMES } from './chat.js';
 import { STATUS_KA } from './orders.js';
@@ -29,25 +29,15 @@ export async function notify(db, actorId, items) {
   catch (e) { console.error('notify failed', e); }
 }
 
-// აქტიური კურიერები, ვისაც ამ მაღაზიის შეკვეთები ეხება (მაღაზია არ არის მითითებული → ყველა კურიერი)
-async function couriersFor(db, shop) {
-  const { results } = await db.prepare(`SELECT id FROM users WHERE active = 1 AND role = 'courier' AND (? IS NULL OR shop = 'both' OR shop = ?)`).bind(shop ?? null, shop ?? null).all();
-  return results.map(r => r.id);
-}
-
-// შეკვეთის ცვლილება. prev — ძველი მდგომარეობა (ახალ შეკვეთაზე null), next — ახალი { id, number, status, assigneeId, shop, delivery, address, createdBy }
+// გაყიდვის ცვლილება. prev — ძველი მდგომარეობა (ახალ შეკვეთაზე null), next — ახალი { id, number, status, assigneeId, address, createdBy }
 export async function orderEvents(db, actor, prev, next) {
   const items = [], no = orderNo(next), link = `order:${next.id}`;
   const newlyAssigned = next.assigneeId != null && next.assigneeId !== (prev?.assigneeId ?? null) ? next.assigneeId : null;
-  if (newlyAssigned) items.push({ userId: newlyAssigned, kind: 'order_assigned', title: `შეკვეთა ${no} თქვენ მოგენიჭათ`, body: next.address || '', link });
+  if (newlyAssigned) items.push({ userId: newlyAssigned, kind: 'order_assigned', title: `გაყიდვა ${no} თქვენ მოგენიჭათ`, body: next.address || '', link });
   const statusChanged = prev && prev.status !== next.status;
   if (statusChanged) {
-    const title = `შეკვეთა ${no}: ${STATUS_KA[next.status] || next.status}`;
+    const title = `გაყიდვა ${no}: ${STATUS_KA[next.status] || next.status}`;
     for (const uid of [next.createdBy, prev.assigneeId, next.assigneeId]) if (uid != null && uid !== newlyAssigned) items.push({ userId: uid, kind: 'order_status', title, body: '', link });
-  }
-  const becameReady = next.status === 'ready' && (!prev || prev.status !== 'ready');
-  if (becameReady && next.delivery !== 'pickup') {
-    for (const uid of await couriersFor(db, next.shop)) if (uid !== newlyAssigned) items.push({ userId: uid, kind: 'order_ready', title: `შეკვეთა ${no} მზადაა მისატანად`, body: next.address || '', link });
   }
   await notify(db, actor.id, items);
 }
@@ -73,7 +63,7 @@ export async function taskCommentEvent(db, actor, task, text) {
 export const mentionLink = (ch, msgId) => `chat:${ch}@${msgId}`;
 export async function mentionEvents(db, actor, info, msgId, userIds, body) {
   if (!userIds.length) return;
-  const where = info.kind === 'order' ? `შეკვეთა ${orderNo(info.order)}` : CHANNEL_NAMES[info.ch];
+  const where = info.kind === 'order' ? `გაყიდვა ${orderNo(info.order)}` : CHANNEL_NAMES[info.ch];
   const title = `მოგიხსენიეს — ${where}`;
   await notify(db, actor.id, userIds.map(uid => ({ userId: uid, kind: 'mention', title, body: body || '📷 ფოტო', link: mentionLink(info.ch, msgId) })));
 }

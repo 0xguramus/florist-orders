@@ -10,11 +10,11 @@ export const onRequestGet = handler(async ({ params, env }) => {
   return new Response(obj.body, { headers: { 'content-type': 'image/jpeg', 'content-length': String(obj.size), etag: obj.httpEtag, 'cache-control': 'private, max-age=604800' } });
 });
 
-// PUT /api/media/:id/thumb — კლიენტის მიერ შექმნილი JPEG მინიატურა. მხოლოდ ამტვირთავს ან მენეჯერს/მფლობელს (სხვის ფაილს სურათს ვერ შეუცვლი).
+// PUT /api/media/:id/thumb — კლიენტის მიერ შექმნილი JPEG მინიატურა. მხოლოდ ამტვირთავს ან მფლობელს (სხვის ფაილს სურათს ვერ შეუცვლი).
 export const onRequestPut = handler(async ({ params, request, env, data }) => {
   const id = parseId(params.id), MEDIA = bucket(env);
   const row = await getGalleryRow(env.DB, id);
-  if (!['owner', 'manager'].includes(data.user.role) && row.created_by !== data.user.id) throw forbidden('სხვის მიერ ატვირთული ფაილის მინიატურას ვერ შეცვლით.');
+  if (data.user.role !== 'owner' && row.created_by !== data.user.id) throw forbidden('სხვის მიერ ატვირთული ფაილის მინიატურას ვერ შეცვლით.');
   const buf = await request.arrayBuffer();
   if (!buf.byteLength || buf.byteLength > MAX_THUMB) throw new HttpError(400, 'არასწორი მინიატურა.');
   const b = new Uint8Array(buf);

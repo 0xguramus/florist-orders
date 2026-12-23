@@ -79,12 +79,12 @@ export async function makeApp(envExtra = {}) {
   const t = {
     env, db: env.DB, r2: env.MEDIA,
     // მომხმარებლის შექმნა პირდაპირ ბაზაში; აბრუნებს { id, role, cookie }
-    async user(role = 'florist', { shop = 'both', name } = {}) {
+    async user(role = 'florist', { name } = {}) {
       let u;
       if (role === 'owner') u = await env.DB.prepare(`SELECT id, session_ver FROM users WHERE role = 'owner' LIMIT 1`).first();
       else {
         const login = `${role}${Math.random().toString(36).slice(2, 8)}`;
-        u = await env.DB.prepare(`INSERT INTO users (name, login, pw_hash, role, shop) VALUES (?, ?, 'x', ?, ?) RETURNING id, session_ver`).bind(name || login, login, role, shop).first();
+        u = await env.DB.prepare(`INSERT INTO users (name, login, pw_hash, role) VALUES (?, ?, 'x', ?) RETURNING id, session_ver`).bind(name || login, login, role).first();
       }
       return { id: u.id, role, cookie: `${COOKIE}=${await makeToken(SECRET, u.id, u.session_ver)}` };
     },
