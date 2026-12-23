@@ -24,3 +24,14 @@ test('asset versions match between pages', () => {
   const versions = new Set([...html.matchAll(/\?v=(\d+)/g), ...readFileSync(new URL('../public/login.html', import.meta.url), 'utf8').matchAll(/\?v=(\d+)/g)].map(m => m[1]));
   assert.equal(versions.size, 1, [...versions].join(','));
 });
+
+test('the page cannot be zoomed by pinch, double tap or focusing a field', () => {
+  const login = readFileSync(new URL('../public/login.html', import.meta.url), 'utf8'), css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  for (const [name, page, styles, code] of [['index', html, css, js], ['login', login, login, login]]) {
+    const vp = /<meta name="viewport" content="([^"]+)"/.exec(page)[1];
+    assert.match(vp, /maximum-scale=1\b/, name); assert.match(vp, /user-scalable=no/, name);
+    assert.match(styles, /(^|\n)\*\{[^}]*touch-action:pan-x pan-y/, name);
+    assert.match(code, /'gesturestart'[^\n]*preventDefault\(\)[^\n]*passive: false/, name);
+  }
+  assert.ok(![css, login].some(s => /touch-action:[^;}]*(manipulation|pinch-zoom|auto)/.test(s)));
+});

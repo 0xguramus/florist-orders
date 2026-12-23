@@ -2,7 +2,7 @@
 <html lang="ka">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121614" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -18,8 +18,8 @@
 <link rel="preload" href="/fonts/FiraGO-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <!-- აპის ფაილები წინასწარ, სანამ პაროლს წერთ: შესვლის შემდეგ გვერდი მყისიერად იხსნება -->
-<link rel="prefetch" href="/style.css?v=33" as="style">
-<link rel="prefetch" href="/app.js?v=33" as="script">
+<link rel="prefetch" href="/style.css?v=34" as="style">
+<link rel="prefetch" href="/app.js?v=34" as="script">
 <link rel="prefetch" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="prefetch" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -29,7 +29,7 @@
 @font-face{font-family:"FiraGO";src:url("/fonts/FiraGO-Bold.woff2") format("woff2");font-weight:700;font-display:swap}
 :root{--ac:#1f6b4a;--ac-2:#e6f1ea;--ac-tx:#fff;--bg:#f4f2ee;--card:#fff;--field:#f6f5f2;--tx:#1b201d;--mu:#6f7772;--red:#c2412d;--red-2:#fdeeeb;--sh:0 1px 2px rgba(24,32,28,.05),0 6px 20px rgba(24,32,28,.06);--r:22px;--r-sm:12px}
 @media (prefers-color-scheme:dark){:root{--ac:#5fc08f;--ac-2:#1d3328;--ac-tx:#0d1a13;--bg:#111513;--card:#1a1f1c;--field:#222825;--tx:#edf0ee;--mu:#97a29b;--red:#ff8a75;--red-2:#3a211d;--sh:0 1px 2px rgba(0,0,0,.3),0 6px 20px rgba(0,0,0,.25)}}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}
 body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px 18px calc(24px + env(safe-area-inset-bottom));font-family:"FiraGO",-apple-system,BlinkMacSystemFont,"Noto Sans Georgian","Segoe UI",sans-serif;background:var(--bg);color:var(--tx);-webkit-font-smoothing:antialiased}
 .box{width:100%;max-width:380px;animation:in .35s cubic-bezier(.2,.8,.2,1)}
 @keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
@@ -74,6 +74,8 @@ button.go:disabled{opacity:.7;cursor:progress}
   <p class="foot">ყვავილების მაღაზია</p>
 </main>
 <script>
+// ორი თითით გადიდება გამორთულია (Safari viewport-ის აკრძალვას არ ითვალისწინებს)
+for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 (() => {
   const f = document.getElementById('f'), pw = document.getElementById('pw'), err = document.getElementById('err'), go = document.getElementById('go');
   const MSG = { bad: 'მომხმარებლის სახელი ან პაროლი არასწორია.', many: 'ძალიან ბევრი მცდელობა. სცადეთ 15 წუთში.', off: 'ეს ანგარიში გათიშულია. მიმართეთ მფლობელს.' };
