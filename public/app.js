@@ -9,7 +9,8 @@ const MONTHS = ['იანვარი', 'თებერვალი', 'მა�
 const dayOf = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) ? v : toDateInput(new Date(v));
 const dayDate = v => new Date(dayOf(v) + 'T00:00');
 const fmtDate = v => { const d = dayDate(v); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
-const money = v => (v == null || v === '') ? '' : Number(v).toFixed(2).replace(/\.00$/, '') + ' ₾';
+const nf = v => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');   // 12130 → 12 130
+const money = v => (v == null || v === '') ? '' : nf(Number(v).toFixed(2).replace(/\.00$/, '')) + ' ₾';
 
 /* ---------- API ---------- */
 class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
@@ -21,6 +22,10 @@ async function api(path, { method = 'GET', body } = {}) {
   try { return await apiRaw(path, method, body); }
   finally { if (mut) { inflight--; mutSeq++; setTimeout(saveCache, 0); } }
 }
+// კავშირი გაწყდა: ზემოთ ერთი ხაზი ჩნდება, რომ ძველი მონაცემები ახალი არ ეგონოთ
+function setNet(ok) { $('#net').hidden = ok; }
+window.addEventListener('offline', () => setNet(false));
+window.addEventListener('online', () => maybeSync(0));
 async function apiRaw(path, method, body) {
   let r;
   try {
@@ -30,8 +35,10 @@ async function apiRaw(path, method, body) {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
+    setNet(false);
     throw new ApiError('ინტერნეტთან კავშირი ვერ მოხერხდა. შეამოწმეთ ინტერნეტი და სცადეთ თავიდან.', 0);
   }
+  setNet(true);
   if (r.status === 401) { clearCache(); location.href = '/login'; throw new ApiError('სესია ამოიწურა. შედით თავიდან.', 401); }
   const data = await r.json().catch(() => null);
   if (!r.ok) throw new ApiError(data?.error || `შეცდომა (${r.status}). სცადეთ თავიდან.`, r.status);
@@ -146,7 +153,7 @@ function renderCurrent() {
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
-const RANGE_PRESETS = [['today', 'დღეს'], ['week', '7 დღე'], ['month', 'ეს თვე'], ['custom', 'პერიოდი']];
+const RANGE_PRESETS = [['today', 'დღეს'], ['week', '7 დღე'], ['month', 'ეს თვე'], ['custom', 'სხვა']];
 // el-ში ააწყობს ჩიპებს და თარიღის ველებს; withAll — დამატებითი „ყველა“ (ისტორიისთვის)
 function makeRange(el, { initial = 'today', withAll = false, onChange }) {
   const presets = withAll ? [['all', 'ყველა'], ...RANGE_PRESETS] : RANGE_PRESETS;
@@ -206,11 +213,11 @@ const TITLES = { orders: 'გაყიდვები', new: 'ახალი �
 const OWNER_VIEWS = ['dash', 'activity', 'automations'];
 const canSee = v => !((v === 'staff' && !can.users) || (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs) || (v === 'new' && !can.write) || (OWNER_VIEWS.includes(v) && !isOwner()));
 const setTitle = t => { $('#hd-title').textContent = t; };
-let backView = 'orders';   // საიდან გაიხსნა ფორმა
+let backView = 'orders', backY = 0;   // საიდან გაიხსნა ფორმა და სად იყო გვერდი
 function show(view) {
   if (!TITLES[view] || !canSee(view)) view = 'orders';
   const from = document.body.dataset.view;
-  if (view === 'new' && from && from !== 'new') backView = from;
+  if (view === 'new' && from && from !== 'new') { backView = from; backY = window.scrollY; }
   setTitle(TITLES[view]);
   const now = new Date(), sub = $('#hd-sub');
   sub.hidden = view !== 'orders'; sub.textContent = `${WEEKDAY_KA[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`;
@@ -255,9 +262,29 @@ function renderRepSeg() {
 $$('[data-rep]').forEach(s => s.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) show(b.dataset.k); }));
 
 let toastTimer;
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), Math.max(2200, msg.length * 60));
+// act: { label, fn } — ღილაკი შეტყობინებაშივე (მაგ. „დაბრუნება“). ღია ფანჯრის დროს შეტყობინება მის შიგნით ჩნდება, თორემ ფონი დაფარავდა
+function toast(msg, act) {
+  const t = $('#toast'), home = document.activeElement?.closest('dialog[open]') || $$('dialog[open]').pop() || document.body;
+  if (t.parentElement !== home) home.append(t);
+  t.textContent = msg; t.classList.toggle('has-act', !!act);
+  if (act) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = act.label;
+    b.onclick = () => { t.classList.remove('show'); act.fn(); }; t.append(b);
+  }
+  void t.offsetWidth; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), act ? 6000 : Math.max(2200, msg.length * 60));
+}
+document.addEventListener('close', e => { const t = $('#toast'); if (e.target.contains?.(t)) document.body.append(t); }, true);
+
+/* ტელეფონის კლავიატურა: რამდენს ფარავს ქვემოდან. ამით „შენახვა“ და ფანჯრები მის ზემოთ რჩება (iPhone გვერდს თვითონ არ ამცირებს) */
+if (window.visualViewport) {
+  const vv = visualViewport, root = document.documentElement;
+  const fit = () => {
+    const full = root.clientHeight, up = vv.scale < 1.01 && full - vv.height > 120;
+    root.classList.toggle('kb', up);
+    root.style.setProperty('--kb', up ? `${Math.max(0, Math.round(full - vv.height - vv.offsetTop))}px` : '0px');
+  };
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
 }
 
 /* ---------- ფორმა ---------- */
@@ -298,7 +325,7 @@ const usesStock = v => v === 'new' || v === 'writeoff';
 setInterval(() => { if (usesStock(document.body.dataset.view) && !document.hidden) loadStock(55000); }, 15000);
 
 /* ---------- ყვავილების არჩევა (გაყიდვა და ჩამოწერა) ----------
-   ღილაკებად ჩანს ის, რაც მარაგშია: დაჭერა მწკრივს ამატებს და მაშინვე რაოდენობის ჩაწერა შეიძლება. დანარჩენი „სხვა ყვავილის“ სიაშია. */
+   ღილაკებად ჩანს ის, რაც მარაგშია: დაჭერა მწკრივს ამატებს, ქვეშ კი ხშირი რაოდენობები უჩანს (ზუსტი რიცხვი ხელით იწერება). დანარჩენი „სხვა ყვავილის“ სიაშია. */
 const pickOf = box => $('#pick-' + box.id);
 const rowOf = (box, id) => $$('.row', box).find(r => sameId(r.dataset.fid, id));
 // FlowApp-ის გარეშე ღილაკებად ბოლო დროს ყველაზე ხშირად გაყიდული ყვავილები ჩანს
@@ -319,6 +346,19 @@ function renderPick(box) {
     + (opts ? `<label class="fl other"><span>${sale && STOCK.on && STOCK.bouquets.length ? 'თაიგული ან სხვა' : 'სხვა ყვავილი'}</span><select aria-label="სხვა ყვავილი"><option value=""></option>${opts}</select></label>` : '');
 }
 const refreshPicks = () => { renderPick($('#rows')); renderPick($('#w-rows')); };
+// − და + : ერთი დაჭერა ერთია, დაჭერილზე კი რიცხვი თავისით იცვლება
+function holdBtn(btn, step) {
+  let t = 0, n = 0;
+  const go = () => { n++; step(); t = setTimeout(go, n > 12 ? 45 : 110); }, stop = () => clearTimeout(t);
+  btn.addEventListener('pointerdown', () => { n = 0; stop(); t = setTimeout(go, 420); });
+  for (const e of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(e, stop);
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+  btn.onclick = () => { if (n) { n = 0; return; } step(); };
+}
+const QUICK = [2, 3, 5, 10, 15, 20];   // ხშირი რაოდენობები: ბოლოს არჩეულ ყვავილს ქვეშ უჩანს, კლავიატურა საჭირო არ არის
+const markQuick = row => $$('[data-q]', row).forEach(b => b.classList.toggle('on', b.dataset.q === $('input', row).value));
+// ყვავილის არჩევა ღილაკით ან სიიდან
+function pickFlower(box, id) { const row = addRow(id, 1, '', box); $$('.row', box).forEach(x => x.classList.toggle('now', x === row)); }
 function addRow(flowerId, qty = 1, fallbackName = '', box = $('#rows')) {
   const old = rowOf(box, flowerId), upd = () => updateRows(box);
   if (old) { const i = $('input', old); i.value = (+i.value || 0) + qty; upd(); return old; }
@@ -332,10 +372,12 @@ function addRow(flowerId, qty = 1, fallbackName = '', box = $('#rows')) {
       <input type="number" inputmode="numeric" min="1" value="${qty}" aria-label="${esc(name)}: რაოდენობა">
       <button type="button" class="inc" aria-label="${esc(name)}: გაზრდა"><svg class="ic"><use href="#i-plus"/></svg></button>
     </div>
-    <button type="button" class="rm" aria-label="${esc(name)}: წაშლა"><svg class="ic"><use href="#i-x"/></svg></button>`;
+    <button type="button" class="rm" aria-label="${esc(name)}: წაშლა"><svg class="ic"><use href="#i-x"/></svg></button>
+    <div class="quick" role="group" aria-label="${esc(name)}: სწრაფი რაოდენობა">${QUICK.map(n => `<button type="button" data-q="${n}">${n}</button>`).join('')}</div>`;
   const q = $('input', row);
-  $('.dec', row).onclick = () => { q.value = Math.max(1, (+q.value || 1) - 1); upd(); };
-  $('.inc', row).onclick = () => { q.value = (+q.value || 0) + 1; upd(); };
+  holdBtn($('.dec', row), () => { q.value = Math.max(1, (+q.value || 1) - 1); upd(); });
+  holdBtn($('.inc', row), () => { q.value = (+q.value || 0) + 1; upd(); });
+  $('.quick', row).onclick = e => { const b = e.target.closest('[data-q]'); if (b) { q.value = b.dataset.q; upd(); } };
   q.addEventListener('focus', () => q.select());
   q.addEventListener('input', upd);
   q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); q.blur(); } });
@@ -346,19 +388,19 @@ function addRow(flowerId, qty = 1, fallbackName = '', box = $('#rows')) {
 }
 $$('.pick').forEach(el => {
   const box = $('#' + el.id.slice(5));
-  el.addEventListener('click', e => { const b = e.target.closest('[data-fl]'); if (b) $('input', addRow(b.dataset.fl, 1, '', box)).focus(); });
+  el.addEventListener('click', e => { const b = e.target.closest('[data-fl]'); if (b) pickFlower(box, b.dataset.fl); });
   el.addEventListener('change', async e => {
     const sel = e.target, v = sel.value; if (!v) return;
     sel.value = ''; sel.blur();
     if (v === '__new') {
       const name = (prompt('ახალი ყვავილის სახელი:') || '').trim(); if (!name) return;
-      try { const f = await addFlower(name); $('input', addRow(f.id, 1, '', box)).focus(); } catch (err) { toast(err.message); }
+      try { const f = await addFlower(name); pickFlower(box, f.id); } catch (err) { toast(err.message); }
     } else if (v.startsWith('bq:')) {
       // თაიგული თავის ყვავილებად იშლება (რაოდენობის შეცვლა შეიძლება), სახელი კი შენიშვნაში იწერება
       const b = STOCK.bouquets.find(x => x.id === v.slice(3)), note = $('#f-note'); if (!b) return;
       b.items.forEach(it => addRow(it.flowerId, it.qty, '', box));
       note.value = [note.value.trim(), b.name].filter(Boolean).join(', ').slice(0, 500);
-    } else $('input', addRow(v, 1, '', box)).focus();
+    } else pickFlower(box, v);
   });
 });
 const rowsTotal = box => $$('.row', box).reduce((s, r) => s + (+$('input', r).value || 0), 0);
@@ -367,6 +409,7 @@ function updateRows(box) {
   if (box.id === 'rows') $('#total-line').innerHTML = n ? `<b>${n}</b> ღერო` : '';
   else $('#btn-w-save').textContent = n ? `ჩამოწერა: ${n} ღერო` : 'ჩამოწერა';
   if (n) $('#err-' + box.id).textContent = '';
+  $$('.row', box).forEach(markQuick);
   renderStock();
 }
 // მწკრივებიდან [{flowerId, qty}]
@@ -381,12 +424,19 @@ function resetForm() {
   clearErrors();
   renderPick($('#rows')); updateRows($('#rows'));
   $('#f-mode').hidden = false; setMode('sold');
-  $('#f-more').open = false;
+  $('#f-more').open = false; $('#draft').hidden = true;
 }
 // „+“: ახალი გაყიდვის ეკრანი. შეუნახავი ახალი გაყიდვა რჩება, დაწყებული რედაქტირება — არა
-function openNew() { if (editingId != null) resetForm(); show('new'); }
+// „+“: დაუსრულებელს ზემოთ ერთი ხაზი ამბობს და იქვე შეიძლება თავიდან დაწყება
+const hasDraft = () => editingId == null && (!!$('#rows .row') || ['#f-price', '#f-note', '#f-cname', '#f-cphone', '#f-address'].some(s => $(s).value.trim()));
+function openNew() { if (editingId != null) resetForm(); $('#draft').hidden = !hasDraft(); show('new'); }
 $('#fab-new').onclick = openNew;
-$('#new-back').onclick = () => { if (editingId != null) resetForm(); show(backView); };
+$('#draft-x').onclick = () => { resetForm(); window.scrollTo(0, 0); };
+// რედაქტირებიდან იმავე ადგილას ბრუნდება, საიდანაც გაიხსნა; ახალი გაყიდვის მერე კი სიის თავში
+function leaveForm() { const y = editingId != null ? backY : 0; resetForm(); show(backView); if (y) window.scrollTo(0, y); }
+$('#new-back').onclick = () => { if (editingId != null) leaveForm(); else show(backView); };
+// კლავიატურის „მზადაა“ ველს ხურავს და ჩანაწერს ნაადრევად არ ინახავს
+$$('#order-form,#wo-form').forEach(f => f.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); e.target.blur(); } }));
 // დღეს / სხვა დღეს / წინასწარი: თარიღი და დრო მხოლოდ მაშინ ჩანს, როცა საჭიროა
 function setMode(m) {
   fMode = m;
@@ -402,7 +452,7 @@ function clearErrors() {
 }
 function startEdit(id) {
   const o = db.orders.find(x => sameId(x.id, id)); if (!o) return;
-  show('new');
+  show('new'); $('#draft').hidden = true;
   editingId = id;
   clearErrors();
   setTitle('რედაქტირება');
@@ -484,8 +534,7 @@ $('#order-form').addEventListener('submit', async e => {
     return;
   }
   saving = false; btn.disabled = false;
-  resetForm();
-  show(backView);
+  leaveForm();
 });
 
 /* ---------- ყვავილების სია ---------- */
@@ -562,7 +611,7 @@ function saleRow(o) {
       ${open || info.length || o.status === 'cancelled' ? `<div class="sl-meta">${open ? dueChip(o) || `<span>${fmtDate(o.date)}</span>` : ''}${o.status === 'cancelled' ? statusPill(o.status) : ''}${info.map(i => `<span>${i}</span>`).join('')}</div>` : ''}
       ${delivLine(o)}
     </div>
-    <div class="sl-side">${o.price != null && o.price !== '' ? `<b class="sl-price">${money(o.price)}</b>` : ''}${open && can.write ? `<button type="button" class="btn primary sm" data-sold="${o.id}">გაიყიდა</button>` : ''}</div>
+    <div class="sl-side">${o.price != null && o.price !== '' ? `<b class="sl-price">${money(o.price)}</b>` : isSold(o) ? '<span class="sl-none">ფასი არ წერია</span>' : ''}${open && can.write ? `<button type="button" class="btn primary sm" data-sold="${o.id}">გაიყიდა</button>` : ''}</div>
   </article>`;
 }
 // მწკრივებზე დაჭერა: „გაიყიდა“ ან ბარათის გახსნა → true, თუ დამუშავდა
@@ -590,7 +639,7 @@ const olSec = (t, list, cls = '', right = String(list.length)) => list.length ? 
 // მთავარი ეკრანი: დღევანდელი ჯამი, მოსამზადებელი, დღის საქმე. ძებნისა და პერიოდის არჩევისას მხოლოდ შედეგი ჩანს
 function renderHome() {
   const today = toDateInput(new Date()), sold = db.orders.filter(o => isSold(o) && dayOf(o.date) === today), open = openOrders();
-  $('#day-card').innerHTML = `<span><small>დღეს</small><b>${sumOf(sold).toFixed(0)} ₾</b></span><span class="dc-n">${sold.length ? `${sold.length} გაყიდვა` : 'გაყიდვა ჯერ არ არის'}</span><svg class="ic chev"><use href="#i-chev-r"/></svg>`;
+  $('#day-card').innerHTML = `<span><small>დღეს</small><b>${nf(sumOf(sold).toFixed(0))} ₾</b></span><span class="dc-n">${sold.length ? `${sold.length} გაყიდვა` : 'გაყიდვა ჯერ არ არის'}</span><svg class="ic chev"><use href="#i-chev-r"/></svg>`;
   const list = OL.openAll ? open : open.slice(0, 5);
   $('#home-open').innerHTML = olSec('მოსამზადებელი', list, open.some(isLateO) ? 'late' : '', String(open.length))
     + (open.length > list.length ? `<button type="button" class="link td-more" data-openall>კიდევ ${open.length - list.length}</button>` : '');
@@ -606,7 +655,7 @@ function renderOrders() {
   $('#ol-tune').setAttribute('aria-expanded', OL.tune); $('#ol-tune').classList.toggle('on', OL.tune || ordersRange.mode !== 'all');
   $('#ol-hist').hidden = !OL.tune;
   const list = visibleOrders(), done = list.filter(isSold), open = q ? openOrders().filter(o => orderMatches(o, q)) : [];
-  $('#ol-total').innerHTML = `<div class="stat"><b>${done.length}</b><span>გაყიდვა</span></div><div class="stat"><b>${done.reduce((t, o) => t + stemsOf(o), 0)}</b><span>ღერო</span></div><div class="stat accent"><b>${sumOf(done).toFixed(0)} ₾</b><span>შემოსავალი</span></div>`;
+  $('#ol-total').innerHTML = `<div class="stat"><b>${done.length}</b><span>გაყიდვა</span></div><div class="stat"><b>${nf(done.reduce((t, o) => t + stemsOf(o), 0))}</b><span>ღერო</span></div><div class="stat accent"><b>${nf(sumOf(done).toFixed(0))} ₾</b><span>შემოსავალი</span></div>`;
   $('#ol-total').hidden = !list.length;
   if (!list.length && !open.length) { box.innerHTML = q ? empty('🔍', 'ასეთი გაყიდვა ვერ მოიძებნა.') : db.orders.some(o => isFinal(o.status)) ? empty('🗓️', 'ამ პერიოდში გაყიდვა არ არის.') : empty('💐', 'გაყიდვები ჯერ არ არის.'); return; }
   const days = new Map(); for (const o of list.slice(0, OL.shown)) { const d = dayOf(o.date); days.has(d) ? days.get(d).push(o) : days.set(d, [o]); }
@@ -627,6 +676,7 @@ $('#home').addEventListener('click', e => {
   const tc = e.target.closest('.tcard'); if (tc) openTask(tc.dataset.id);
 });
 setInterval(() => { if (ME && document.body.dataset.view === 'orders' && !document.hidden) { maybeSync(15000); if (!$('#home').hidden) renderHome(); } }, 30000);   // ვადები დროსთან ერთად იცვლება
+$('#search').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 $('#search').addEventListener('input', () => { OL.shown = OL_PAGE; renderOrders(); });
 async function delOrder(id) {
   const o = db.orders.find(x => sameId(x.id, id));
@@ -727,7 +777,9 @@ async function setOrder(id, patch) {
   try {
     const { order } = await api(`orders/${id}`, { method: 'PATCH', body: patch });
     db.orders = db.orders.map(x => sameId(x.id, order.id) ? order : x);
-    toast(patch.status !== undefined ? `${statusKa(order.status)}.` : order.paid ? 'გადახდილია.' : 'გადასახდელია.');
+    // შემთხვევით დაჭერილი „გაიყიდა“ ან „გაუქმება“ იქვე ბრუნდება
+    const undo = patch.status !== undefined && (prev.dueAt || prev.date <= toDateInput(new Date())) ? { label: 'დაბრუნება', fn: () => setOrder(id, { status: prev.status }) } : null;
+    toast(patch.status !== undefined ? `${statusKa(order.status)}.` : order.paid ? 'გადახდილია.' : 'გადასახდელია.', undo);
   } catch (err) {
     Object.assign(o, prev);
     toast(err.message);
@@ -804,7 +856,7 @@ function renderOrderDialog() {
     <div class="meta"><span>${fmtDate(o.date)}</span>${whoLine(o)}</div>
     ${acts ? `<div class="td-actions">${acts}</div>` : ''}
     ${can.write ? '<button type="button" class="btn ghost full" data-edit-order><svg class="ic"><use href="#i-edit"/></svg>რედაქტირება</button>' : ''}
-    <details class="od-more"${wasOpen ? ' open' : ''}><summary>საუბარი, გაუქმება, ისტორია</summary>
+    <details class="od-more"${wasOpen ? ' open' : ''}><summary>საუბარი, გაუქმება, ისტორია<svg class="ic chev"><use href="#i-chev-r"/></svg></summary>
       <button type="button" class="btn ghost full" id="od-chat"><svg class="ic"><use href="#i-chat"/></svg><span>საუბარი</span></button>
       ${can.write && o.status !== 'cancelled' || can.del(o) ? `<div class="td-foot">${can.write && o.status !== 'cancelled' ? '<button type="button" class="btn ghost" data-st="cancelled">გაუქმება</button>' : ''}${can.del(o) ? '<button type="button" class="btn danger" data-del-order><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button>' : ''}</div>` : ''}
       <ul class="hist" id="od-hist"></ul>
@@ -1214,8 +1266,8 @@ function renderSummary() {
   $('#summary').innerHTML = `
     <div class="stats">
       <div class="stat"><b>${orders.length}</b><span>გაყიდვა</span></div>
-      <div class="stat"><b>${stems}</b><span>ღერო</span></div>
-      <div class="stat accent"><b>${revenue.toFixed(0)} ₾</b><span>შემოსავალი</span></div>
+      <div class="stat"><b>${nf(stems)}</b><span>ღერო</span></div>
+      <div class="stat accent"><b>${nf(revenue.toFixed(0))} ₾</b><span>შემოსავალი</span></div>
     </div>
     <h3 class="sec-h">გაყიდული</h3>
     ${sold.length ? barsCard(sold) : `<div class="card muted-card">ამ პერიოდში გაყიდვა არ არის.</div>`}
@@ -1680,7 +1732,7 @@ function renderStaff(fromLoad) {
       </div>
       <div class="card-a">
         <button class="btn ghost sm" data-uedit="${u.id}" aria-label="${esc(u.name)}: რედაქტირება" title="რედაქტირება"><svg class="ic"><use href="#i-edit"/></svg></button>
-        ${u.id === ME.id ? '' : `<button class="btn ${u.hasPassword ? 'ghost' : 'primary'} sm" data-ureset="${u.id}"><svg class="ic"><use href="#i-key"/></svg>${u.hasPassword ? 'პაროლი' : 'პაროლის დაყენება'}</button>
+        ${u.id === ME.id ? '' : `<button class="btn ${u.hasPassword ? 'ghost' : 'primary'} sm" data-ureset="${u.id}">${u.hasPassword ? 'პაროლის შეცვლა' : 'პაროლის დაყენება'}</button>
         <button class="btn ${u.active ? 'danger' : 'ghost'} sm" data-utoggle="${u.id}">${u.active ? 'გათიშვა' : 'გააქტიურება'}</button>`}
       </div>
     </article>`).join('') || empty('👥', 'თანამშრომლები ჯერ არ არის.');
@@ -1879,7 +1931,7 @@ function renderChecklist() {
   const r = clRunById(CL.run); if (!r) { $('#dlg-cl').close(); return; }
   const today = tbToday(), d = r.date === today ? 'დღეს' : fmtDate(r.date);
   $('#cl-title').textContent = r.name;
-  $('#cl-sub').innerHTML = `<span class="cl-date">${esc(d)}</span>${clWindow(r) ? `<span class="cl-date">${esc(clWindow(r))}</span>` : ''}${clChip(r)}<span class="cl-n">${r.done}/${r.total}</span>`;
+  $('#cl-sub').innerHTML = `<span class="cl-date">${esc(d)}</span>${clWindow(r) && (r.start || !clState(r).text) ? `<span class="cl-date">${esc(clWindow(r))}</span>` : ''}${clChip(r)}<span class="cl-n">${r.done}/${r.total}</span>`;
   const bar = $('#cl-bar'); bar.className = `cl-bar big ${clState(r).cls}`; bar.firstElementChild.style.width = clPct(r) + '%';
   bar.setAttribute('aria-valuenow', r.done); bar.setAttribute('aria-valuemax', r.total);
   const locked = !isOwner() && Math.abs((Date.parse(r.date) - Date.parse(today)) / 864e5) > 1;
@@ -2935,7 +2987,7 @@ function auSentence(r) {
   const then = r.action === 'assign' ? `მიანიჭე: ${who} (თუ შემსრულებელი ჯერ არ ჰყავს)`
     : r.action === 'notify' ? `შეატყობინე: ${who}`
     : `შექმენი დავალება „${esc(r.taskTitle)}“${r.userId ? `, შემსრულებელი ${who}` : ''}${r.taskDueMin != null ? `, ვადა ${auDueText(r.taskDueMin)}` : ''}`;
-  return `<b>${when}</b><br>→ ${then}`;
+  return `<b>${when}</b><br>${then}`;
 }
 const auDueText = m => m === 0 ? 'მაშინვე' : m % 60 === 0 ? `${m / 60} სთ-ში` : `${m} წთ-ში`;
 async function loadAutomations() {
@@ -2954,7 +3006,7 @@ function renderAutomations() {
       <button class="btn danger sm" data-audel="${r.id}"><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button>
     </div>
   </article>`).join('') || `<div class="muted-card au-empty"><p>წესი ჯერ არ არის. მაგალითად:</p>
-    <ul><li>როცა ახალი გაყიდვა ჩაიწერება → შეატყობინე მფლობელს</li><li>როცა მდგომარეობა გახდება „მოსამზადებელი“ → შექმენი დავალება „ბარათის დაწერა“</li></ul></div>`;
+    <ul><li>როცა ახალი გაყიდვა ჩაიწერება, შეატყობინე მფლობელს</li><li>როცა მდგომარეობა გახდება „მოსამზადებელი“, შექმენი დავალება „ბარათის დაწერა“</li></ul></div>`;
 }
 function auFormSync() {
   const trig = $('#au-trigger').value, act = $('#au-action').value;

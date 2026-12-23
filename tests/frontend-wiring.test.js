@@ -35,3 +35,12 @@ test('the page cannot be zoomed by pinch, double tap or focusing a field', () =>
   }
   assert.ok(![css, login].some(s => /touch-action:[^;}]*(manipulation|pinch-zoom|auto)/.test(s)));
 });
+
+test('small grey text stays readable on every surface, light and dark', () => {
+  const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  const lum = h => { const c = [1, 3, 5].map(i => parseInt((h.length === 4 ? '#' + [...h.slice(1)].map(x => x + x).join('') : h).slice(i, i + 2), 16) / 255).map(x => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const roots = [...css.matchAll(/:root\{\s*--ac:[\s\S]*?\}/g)].map(m => Object.fromEntries([...m[0].matchAll(/--([\w-]+):(#[0-9a-f]{3,6})\b/g)].map(x => [x[1], x[2]])));
+  assert.equal(roots.length, 2);
+  for (const c of roots) for (const bg of ['bg', 'card', 'field', 'ac-2']) assert.ok(ratio(c.mu, c[bg]) >= 4.5, `${c.mu} on ${bg}: ${ratio(c.mu, c[bg]).toFixed(2)}`);
+});

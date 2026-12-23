@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121614" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#111513" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="FLOWTRACKER">
@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=34">
-<script src="/app.js?v=34" defer></script>
-<script src="/install.js?v=34" defer></script>
+<link rel="stylesheet" href="/style.css?v=35">
+<script src="/app.js?v=35" defer></script>
+<script src="/install.js?v=35" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -72,8 +72,9 @@
     <button type="button" class="icon-btn hd-back" id="new-back" aria-label="უკან" hidden><svg class="ic"><use href="#i-chev-l"/></svg></button>
     <div><h1 id="hd-title">გაყიდვები</h1><p class="sub" id="hd-sub" hidden></p></div>
     <button class="icon-btn logout bell" id="btn-notif" aria-label="შეტყობინებები" title="შეტყობინებები" hidden><svg class="ic"><use href="#i-bell"/></svg><b class="tab-badge" id="notif-badge" hidden></b></button>
-    <button class="who-btn" id="btn-account" aria-label="ანგარიში" title="ანგარიში"><span class="avatar" id="who-av" aria-hidden="true"></span></button>
+    <button class="who-btn" id="btn-account" aria-label="ჩემი პროფილი" title="ჩემი პროფილი"><span class="avatar" id="who-av" aria-hidden="true"></span></button>
   </div>
+  <p class="net" id="net" role="status" hidden>ინტერნეტი არ არის. ჩანს ბოლოს შენახული მონაცემები.</p>
 </header>
 
 <main>
@@ -101,7 +102,7 @@
     <div class="list-tools">
       <div class="search">
         <svg class="ic"><use href="#i-search"/></svg>
-        <input id="search" type="search" placeholder="გაყიდვის ძებნა" aria-label="გაყიდვის ძებნა">
+        <input id="search" type="search" enterkeyhint="search" autocorrect="off" placeholder="გაყიდვის ძებნა" aria-label="გაყიდვის ძებნა">
       </div>
       <button type="button" class="icon-btn tune" id="ol-tune" aria-label="პერიოდი და ჯამი" title="პერიოდი და ჯამი" aria-expanded="false" aria-controls="ol-hist"><svg class="ic"><use href="#i-tune"/></svg></button>
     </div>
@@ -116,6 +117,7 @@
   <!-- ახალი გაყიდვა / რედაქტირება -->
   <section id="view-new" class="view">
     <form id="order-form" autocomplete="off" novalidate>
+      <p class="draft" id="draft" hidden><span>ეს გაყიდვა ჯერ არ შეგინახავთ.</span><button type="button" class="link" id="draft-x">თავიდან დაწყება</button></p>
       <div class="card">
         <div id="rows" class="rows"></div>
         <div class="pick" id="pick-rows"></div>
@@ -126,8 +128,8 @@
 
       <div class="card" id="card-client">
         <div class="grid2 pn">
-          <label>ფასი, ₾<input id="f-price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0"></label>
-          <label>შენიშვნა<input id="f-note" type="text" maxlength="500" placeholder="არასავალდებულო"></label>
+          <label>ფასი, ₾<input id="f-price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" enterkeyhint="done"></label>
+          <label>შენიშვნა<input id="f-note" type="text" maxlength="500" enterkeyhint="done" placeholder="არასავალდებულო"></label>
         </div>
         <div class="seg seg-sm" id="f-mode" role="radiogroup" aria-label="როდის იყიდება">
           <button type="button" data-m="sold" role="radio" aria-checked="true">დღეს</button>
@@ -148,7 +150,7 @@
           <label>მიმღები <span class="opt">თუ სხვაა</span><input id="f-rname" type="text" maxlength="80" autocomplete="off"></label>
           <label>მიმღების ტელეფონი<input id="f-rphone" type="tel" inputmode="tel" maxlength="40" autocomplete="off"></label>
         </div>
-        <label>მისამართი<textarea id="f-address" rows="2" maxlength="300" placeholder="ქუჩა, ნომერი, სადარბაზო, სართული, ბინა"></textarea></label>
+        <label>მისამართი<textarea id="f-address" rows="2" maxlength="300" placeholder="ქუჩა, ნომერი, ბინა"></textarea></label>
         <label>ბარათის ტექსტი<textarea id="f-card" rows="2" maxlength="500" placeholder="რა ეწეროს თაიგულის ბარათზე"></textarea></label>
         <div class="grid2">
           <label>გადახდა
@@ -185,7 +187,7 @@
         <div class="mpop" id="ch-mpop" role="listbox" aria-label="ვის მოიხსენიებთ" hidden></div>
         <div class="prev" id="ch-prev" hidden></div>
         <div class="crow">
-          <textarea id="ch-text" rows="1" maxlength="2000" placeholder="შეტყობინება… (@ — ვინმეს მოხსენიება)" aria-label="შეტყობინება"></textarea>
+          <textarea id="ch-text" rows="1" maxlength="2000" placeholder="შეტყობინება…" aria-label="შეტყობინება"></textarea>
           <button type="button" class="icon-btn lg" id="ch-photo" aria-label="ფოტოს დამატება"><svg class="ic"><use href="#i-cam"/></svg></button>
           <button type="submit" class="icon-btn lg send" id="ch-send" aria-label="გაგზავნა"><svg class="ic"><use href="#i-send"/></svg></button>
         </div>
@@ -222,7 +224,7 @@
         <details class="more-f" id="w-more">
           <summary><span><b>თარიღი და შენიშვნა</b></span><svg class="ic chev"><use href="#i-chev-r"/></svg></summary>
           <label>თარიღი<input id="w-date" type="date" required></label>
-          <label class="last">შენიშვნა<input id="w-note" type="text" placeholder="მაგ., მიწოდებისას დაზიანდა"></label>
+          <label class="last">შენიშვნა<input id="w-note" type="text" enterkeyhint="done" placeholder="მაგ., მიწოდებისას დაზიანდა"></label>
         </details>
         <button type="submit" class="btn primary full" id="btn-w-save">ჩამოწერა</button>
       </div>
@@ -637,11 +639,11 @@
   </div>
 </dialog>
 
-<!-- ანგარიში -->
+<!-- პროფილი -->
 <dialog id="dlg-account">
   <div class="dlg">
     <div class="dlg-h">
-      <h3>ანგარიში</h3>
+      <h3>ჩემი პროფილი</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="acct">
