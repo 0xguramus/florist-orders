@@ -932,13 +932,10 @@ body:is([data-view=today],[data-view=orders]) #toast{bottom:calc(var(--tabbar) +
 .od-more{margin-top:10px}
 .od-more>summary{font-size:13.5px;font-weight:600;color:var(--mu);cursor:pointer;padding:10px 2px}
 
-/* FlowApp-ის მარაგი გაყიდვის ფორმაში და ყვავილების სიაში */
+/* FlowApp-ის მარაგი გაყიდვის ფორმაში */
 .stock-line{margin:-6px 0 12px;font-size:13px;color:var(--mu);line-height:1.4}
 .stock-line.bad{padding:8px 12px;border-radius:var(--r-sm);background:var(--warn-bg);color:var(--warn-tx)}
 #rows .row{flex-wrap:wrap}
 .st-hint{flex:0 0 100%;margin:-1px 0 2px;padding-left:12px;font-size:13px;color:var(--mu)}
 .st-hint.over{color:var(--warn-tx);font-weight:600}
 .st-hint[hidden]{display:none}
-#flower-list li:has(.fl-st){flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--bd-2)}
-#flower-list li:has(.fl-st) input{flex:1 1 0;min-width:0}
-#flower-list .fl-st{flex:0 0 100%;margin:0;font-size:14px;min-height:42px}
