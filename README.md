@@ -186,3 +186,11 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 - Assignments made by a rule show as „ავტომატიზაცია“ in the order history and the activity log. Deleting a rule keeps the tasks and assignments it already made.
 - Not included yet: time-based rules (for example "not ready 30 minutes before delivery"). Cloudflare Pages has no scheduler, so they would need a separate scheduled Worker, which is a new service and waits for the owner's go-ahead.
 - API (owner/manager): `GET/POST /api/automations`, `PUT/DELETE /api/automations/:id` (`PUT {active}` alone just switches a rule on or off).
+
+## Simpler screens (no schema or API change)
+This section replaces what the older sections above say about tabs, „დღეს“ and the menu.
+- **Bottom bar**: გაყიდვები · ჩამოწერა · მეტი, plus a „＋ გაყიდვა“ button. The screen title sits in the header, so the pages have no headings or „უკან“ links of their own.
+- **გაყიდვები** is the landing screen and takes in the former „დღეს“: today's total (opens the report), „მოსამზადებელი“, my due tasks, the day's checklists in one line, then sales by day. Period, totals and CSV are behind the button next to the search field. While searching or filtering only the results show.
+- **Sale form**: flowers in stock are buttons; a tap adds the flower and puts the cursor in its quantity. Bouquets and flowers that are out of stock are under „თაიგული ან სხვა“. The date shows only for „სხვა დღეს“ and the time only for „წინასწარი“. Client, delivery, payment and number stay in „კლიენტი და მიტანა“.
+- **ჩამოწერა** uses the same flower buttons; date and note are folded.
+- **მეტი**: one „ანგარიში“ (period, and one day for the owner), then team screens. Rare owner screens are under „იშვიათად საჭირო“. No feature was removed.
