@@ -197,6 +197,9 @@ function makeRange(el, { initial = 'today', withAll = false, onChange }) {
 const ordersRange = makeRange($('#range-orders'), { initial: 'all', withAll: true, onChange: () => { OL.shown = OL_PAGE; renderOrders(); } });
 const summaryRange = makeRange($('#range-summary'), { initial: 'today', onChange: () => renderSummary() });
 
+// ეკრანი ორი თითით არ იზუმება. Safari viewport-ის აკრძალვას არ ითვალისწინებს, ამიტომ pinch-ს აქაც ვაჩერებთ (CSS-ში touch-action-იც ამას აკეთებს)
+for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
+
 /* ---------- ნავიგაცია ---------- */
 // ქვედა პანელზე მხოლოდ ყოველდღიური საქმეა; დანარჩენი „მეტშია“. სათაური ერთ ადგილას, ზედა ზოლშია
 const TITLES = { orders: 'გაყიდვები', new: 'ახალი გაყიდვა', writeoff: 'ჩამოწერა', summary: 'ანგარიში', dash: 'ანგარიში', chat: 'ჩატი', tasks: 'დავალებები', media: 'ფოტოები და ვიდეოები', shifts: 'ცვლები', calendar: 'კალენდარი', activity: 'ვინ რა გააკეთა', automations: 'ავტომატიზაცია', staff: 'თანამშრომლები' };
@@ -1000,7 +1003,26 @@ $('#task-photo-input').onchange = async e => {
 };
 const showPhoto = url => { $('#ph-img').src = url; $('#dlg-photo').showModal(); };
 $('#dlg-photo').addEventListener('click', e => { if (e.target === $('#dlg-photo') || e.target === $('.ph-box', $('#dlg-photo'))) $('#dlg-photo').close(); });
-$('#dlg-photo').addEventListener('close', () => { $('#ph-img').removeAttribute('src'); });
+$('#dlg-photo').addEventListener('close', () => { $('#ph-img').removeAttribute('src'); phZoom.reset(); });
+// გახსნილი ფოტო ორი თითით დიდდება, ერთით კი გადაადგილდება: თვითონ სურათი, არა მთელი გვერდი
+const phZoom = (() => {
+  const img = $('#ph-img'), z = { s: 1, x: 0, y: 0 }; let last = null;
+  const draw = () => { img.style.transform = z.s === 1 ? '' : `translate(${z.x}px, ${z.y}px) scale(${z.s})`; };
+  const reset = () => { Object.assign(z, { s: 1, x: 0, y: 0 }); last = null; draw(); };
+  const point = e => { const [a, b = a] = e.touches; return { n: e.touches.length, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2, d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) }; };
+  const start = e => { last = e.touches.length ? point(e) : null; if (!last && z.s < 1.05) reset(); };
+  for (const t of ['touchstart', 'touchend', 'touchcancel']) img.addEventListener(t, start, { passive: true });
+  img.addEventListener('touchmove', e => {
+    e.preventDefault(); if (!last) return;
+    const p = point(e), box = img.parentElement.getBoundingClientRect(), ox = box.left + img.offsetLeft, oy = box.top + img.offsetTop;
+    const s = p.n > 1 && last.d ? Math.min(5, Math.max(1, z.s * p.d / last.d)) : z.s, k = s / z.s;
+    // თითების შუა წერტილი სურათის იმავე ადგილზე რჩება; კიდეები ჩარჩოს შიგნით არ შემოდის
+    z.x = p.x - ox - (last.x - ox - z.x) * k; z.y = p.y - oy - (last.y - oy - z.y) * k; z.s = s;
+    z.x = Math.min(0, Math.max(img.offsetWidth * (1 - s), z.x)); z.y = Math.min(0, Math.max(img.offsetHeight * (1 - s), z.y));
+    last = p; draw();
+  }, { passive: false });
+  return { reset };
+})();
 
 /* ---------- დავალების დეტალები, კომენტარები ---------- */
 const TD = { id: null, photos: [], comments: [], loaded: false, pend: [] };

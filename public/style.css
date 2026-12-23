@@ -24,7 +24,8 @@
   }
 }
 
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* გვერდი მხოლოდ სრიალებს: ორი თითით ან ორმაგი შეხებით არ იზუმება. ველების შრიფტი 16px-ზე ნაკლები არ უნდა იყოს, თორემ iPhone ფოკუსზე თვითონ ადიდებს */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;font-family:"FiraGO",-apple-system,BlinkMacSystemFont,"Noto Sans Georgian","Segoe UI",sans-serif;background:var(--bg);color:var(--tx);font-size:16px;line-height:1.45;-webkit-font-smoothing:antialiased;min-height:100vh}
 button{font-family:inherit;cursor:pointer;color:inherit}
@@ -62,7 +63,7 @@ input[type=search]::-webkit-search-decoration{-webkit-appearance:none}
 .grid2>label{min-width:0}
 .grid2.nd{grid-template-columns:2.15fr 3.1fr}
 @media(max-width:360px){.grid2,.grid2.nd{grid-template-columns:1fr}}
-input[type=datetime-local],input[type=date]{min-width:0;max-width:100%;font-size:14.5px;padding-left:12px;padding-right:10px}
+input[type=datetime-local],input[type=date]{min-width:0;max-width:100%;padding-left:12px;padding-right:10px}
 .err{color:var(--red);font-size:12px;font-weight:500;display:block}
 .err:not(:empty){margin-top:6px}
 input.invalid{border-color:var(--red);background:var(--red-2)}
@@ -491,7 +492,7 @@ textarea::placeholder{color:var(--mu);opacity:.7}
 /* ფოტოს ნახვა */
 #dlg-photo{width:min(96vw,900px);background:transparent;box-shadow:none;overflow:visible}
 .ph-box{position:relative;display:grid;place-items:center}
-.ph-box img{max-width:100%;max-height:86vh;border-radius:14px;display:block;background:#000}
+.ph-box img{touch-action:none;transform-origin:0 0;max-width:100%;max-height:86vh;border-radius:14px;display:block;background:#000}
 .ph-box .icon-btn{position:absolute;top:8px;right:8px;z-index:1;background:rgba(0,0,0,.6);color:#fff}
 @media (min-width:900px){#dlg-task,#dlg-taskform{width:520px}}
 .tab .tab-ic{overflow:visible;max-width:none}

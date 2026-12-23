@@ -194,3 +194,6 @@ This section replaces what the older sections above say about tabs, „დღე
 - **Sale form**: flowers in stock are buttons; a tap adds the flower and puts the cursor in its quantity. Bouquets and flowers that are out of stock are under „თაიგული ან სხვა“. The date shows only for „სხვა დღეს“ and the time only for „წინასწარი“. Client, delivery, payment and number stay in „კლიენტი და მიტანა“.
 - **ჩამოწერა** uses the same flower buttons; date and note are folded.
 - **მეტი**: one „ანგარიში“ (period, and one day for the owner), then team screens. Rare owner screens are under „იშვიათად საჭირო“. No feature was removed.
+
+## No page zoom on phones
+Three layers, because iOS treats them differently: the viewport limit (`maximum-scale=1, user-scalable=no`) works in the Home Screen app and stops the zoom on focusing a field, but Safari ignores it for a pinch; `touch-action: pan-x pan-y` on every element stops pinch and double tap while scrolling keeps working; `gesturestart` is cancelled as a fallback. Fields are at least 16 px. An opened task, checklist or chat photo has its own pinch and drag.
