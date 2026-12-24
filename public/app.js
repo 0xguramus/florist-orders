@@ -293,14 +293,25 @@ document.addEventListener('close', e => { const t = $('#toast'); if (e.target.co
 
 /* ტელეფონის კლავიატურა: რამდენს ფარავს ქვემოდან. ამით „შენახვა“ და ფანჯრები მის ზემოთ რჩება (iPhone გვერდს თვითონ არ ამცირებს) */
 if (window.visualViewport) {
-  const vv = visualViewport, root = document.documentElement;
+  const vv = visualViewport, root = document.documentElement; let lost = 0;
+  const field = () => { const e = document.activeElement; return e?.matches('textarea, input:not([type=checkbox], [type=radio], [type=file], [type=button], [type=submit])') ? e : null; };
+  // მხოლოდ ზომას ვერ ვენდობით: აპიდან გასვლისას iPhone კლავიატურას ხურავს, მაგრამ ამას ყოველთვის არ გვატყობინებს და ძველი სიმაღლე რჩება.
+  // ამიტომ კლავიატურა ღიად ითვლება, მხოლოდ თუ ველიც არჩეულია (400 ms — რომ ველებს შორის გადასვლისას და ღილაკზე დაჭერისას ეკრანი არ შეხტეს)
   const fit = () => {
-    const full = root.clientHeight, up = vv.scale < 1.01 && full - vv.height > 120;
+    const full = root.clientHeight, up = vv.scale < 1.01 && full - vv.height > 120 && (!!field() || Date.now() - lost < 400);
     root.classList.toggle('kb', up);
     root.style.setProperty('--vt', up ? `${Math.max(0, Math.round(vv.offsetTop))}px` : '0px');   // iPhone ველზე დაჭერისას გვერდს ზემოთ სწევს: ჩატის სათაური მაინც ჩანს
     root.style.setProperty('--kb', up ? `${Math.max(0, Math.round(full - vv.height - vv.offsetTop))}px` : '0px');
   };
   vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+  document.addEventListener('focusin', () => { for (const t of [400, 900]) setTimeout(fit, t); });   // მაშინვე არა: დაბრუნების შემდეგ ზომა შეიძლება ჯერ ძველი იყოს და ეკრანი კლავიატურამდე შეხტებოდა
+  document.addEventListener('focusout', () => { lost = Date.now(); setTimeout(fit, 420); });
+  // აპიდან გასვლა ღია კლავიატურით: ველს ვხსნით, რომ დაბრუნებისას ეკრანი სრული იყოს და არა კლავიატურისთვის დამოკლებული. დაწერილი ტექსტი რჩება
+  const leave = () => { if (!root.classList.contains('kb')) return; field()?.blur(); lost = 0; fit(); };
+  const settle = () => { fit(); if (!root.classList.contains('kb') && vv.offsetTop > 1 && vv.scale < 1.01) window.scrollTo(0, window.scrollY); };   // გვერდი კლავიატურისთვის აწეული დარჩა: თავის ადგილზე ჩამოდის
+  const back = () => { leave(); for (const t of [0, 100, 400, 1000]) setTimeout(settle, t); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); else back(); });
+  addEventListener('pageshow', e => { if (e.persisted) back(); });
 }
 
 /* ---------- ფორმა ---------- */
