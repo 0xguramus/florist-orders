@@ -781,6 +781,7 @@ body.offline .ch-net{display:block}
 .only-ph .msg-menu{padding:10px 0 34px}
 .msg.flash .bub{animation:chFlash 1.8s ease-out}
 @keyframes chFlash{0%,45%{box-shadow:0 0 0 3px var(--ac)}100%{box-shadow:0 0 0 3px transparent}}
+.ch-seen{align-self:flex-end;max-width:86%;padding:2px 4px 3px;color:var(--mu);font-size:12.5px;line-height:1.3;text-align:right}
 /* გასაგზავნი */
 .msg.out .bub{opacity:.72}
 .msg.out.bad .bub{opacity:1;background:var(--red-2)}
