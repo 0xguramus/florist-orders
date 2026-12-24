@@ -15,7 +15,7 @@ export const onRequestPost = handler(async ({ params, request, env, data }) => {
     const c = await db.prepare('SELECT user_id FROM task_comments WHERE id = ? AND task_id = ?').bind(commentId, id).first();
     if (!c) throw new HttpError(404, 'კომენტარი ვერ მოიძებნა.');
     if (c.user_id !== user.id) throw forbidden('ფოტოს მხოლოდ საკუთარ კომენტარს დაურთავთ.');
-  } else if (!canChangeTask(user, task)) throw forbidden('ამ დავალებაზე ფოტოს ატვირთვა მხოლოდ შემსრულებელს ან მფლობელს შეუძლია.');
+  } else if (!canChangeTask(user, task)) throw forbidden('ამ დავალებაზე ფოტოს ატვირთვა მხოლოდ შემსრულებელს ან Boss-ს შეუძლია.');
   if (task.photo_count >= MAX_TASK_PHOTOS) throw new HttpError(400, `ერთ დავალებაზე მაქსიმუმ ${MAX_TASK_PHOTOS} ფოტოა.`);
   const { item, key } = await storeUploadedPhoto(request, env, user);
   try {

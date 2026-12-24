@@ -10,7 +10,7 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
   if (typeof b?.checked !== 'boolean') throw new HttpError(400, 'არასწორი მოთხოვნა.');
   const row = await getItemRow(db, id);
   if (!canSee(user, row)) throw new HttpError(404, 'პუნქტი ვერ მოიძებნა.');
-  if (!canActOn(user, row)) throw forbidden('ძველი თარიღის ჩეკლისტს მხოლოდ მფლობელი ასწორებს.');
+  if (!canActOn(user, row)) throw forbidden('ძველი თარიღის ჩეკლისტს მხოლოდ Boss ასწორებს.');
   const stmts = b.checked
     ? [db.prepare(`UPDATE checklist_run_items SET checked = 1, checked_by = ?1, checked_at = datetime('now') WHERE id = ?2 AND checked = 0 AND (photo_required = 0 OR EXISTS (SELECT 1 FROM checklist_media WHERE item_id = ?2))`).bind(user.id, id),
        db.prepare(`INSERT INTO checklist_log (run_id, item_id, action, user_id) SELECT ?, ?, 'check', ? WHERE changes() > 0`).bind(row.run_id, id, user.id)]

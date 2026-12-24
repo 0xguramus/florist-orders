@@ -95,7 +95,7 @@ async function addColumns(db) {
 }
 
 // v6: პირველი (და ერთადერთი) მფლობელის ანგარიში მიმდინარე APP_PASSWORD-ით, რომ არავინ დარჩეს გარეთ. მხოლოდ ცარიელ users ცხრილში.
-export const OWNER_LOGIN = 'owner', OWNER_NAME = 'მფლობელი';
+export const OWNER_LOGIN = 'owner', OWNER_NAME = 'Boss';
 async function seedOwner(db, env) {
   const n = await db.prepare('SELECT COUNT(*) AS n FROM users').first('n');
   if (n > 0) return;
@@ -196,7 +196,7 @@ export class HttpError extends Error {
 export const forbidden = (msg = 'ამ მოქმედების უფლება არ გაქვთ.') => new HttpError(403, msg);
 // florist-ს მხოლოდ საკუთარი ჩანაწერის წაშლა შეუძლია (middleware-ი აძლევს scope = 'own'); ძველი ჩანაწერები (created_by NULL) მასზე არ ვრცელდება
 export function requireDeleteRight({ data }, createdBy) {
-  if (data.scope === 'own' && createdBy !== data.user.id) throw forbidden('სხვის მიერ დამატებული ჩანაწერის წაშლა მხოლოდ მფლობელს შეუძლია.');
+  if (data.scope === 'own' && createdBy !== data.user.id) throw forbidden('სხვის მიერ დამატებული ჩანაწერის წაშლა მხოლოდ Boss-ს შეუძლია.');
 }
 
 export const json = (data, status = 200, headers = {}) =>

@@ -27,8 +27,8 @@ export const onRequestPut = handler(async ({ params, request, env, data }) => {
   const x = parseTask(await readJson(request));
   if (x.status !== undefined) throw new HttpError(400, 'სტატუსს ცალკე ღილაკები ცვლის.');
   const cur = await getTaskRow(db, id);
-  if (!canEditTask(user, cur)) throw forbidden('ამ დავალების რედაქტირება მხოლოდ მფლობელს შეუძლია.');
-  if (!isMgr(user) && x.assigneeId !== undefined && x.assigneeId !== cur.assignee_id) throw forbidden('შემსრულებლის შეცვლა მხოლოდ მფლობელს შეუძლია.');
+  if (!canEditTask(user, cur)) throw forbidden('ამ დავალების რედაქტირება მხოლოდ Boss-ს შეუძლია.');
+  if (!isMgr(user) && x.assigneeId !== undefined && x.assigneeId !== cur.assignee_id) throw forbidden('შემსრულებლის შეცვლა მხოლოდ Boss-ს შეუძლია.');
   if (x.assigneeId !== undefined) await resolveTaskAssignee(db, x.assigneeId, cur.assignee_id);
   if (x.orderId !== undefined) await checkOrderLink(db, x.orderId, cur.order_id);
   const n = {
@@ -52,7 +52,7 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
   const keys = Object.keys(x).filter(k => k === 'status' || k === 'assigneeId');
   if (!keys.length || Object.keys(x).length !== keys.length) throw new HttpError(400, 'არაფერია შესაცვლელი.');
   const cur = await getTaskRow(db, id);
-  if (!canChangeTask(user, cur)) throw forbidden('ამ დავალების შეცვლა მხოლოდ შემსრულებელს ან მფლობელს შეუძლია.');
+  if (!canChangeTask(user, cur)) throw forbidden('ამ დავალების შეცვლა მხოლოდ შემსრულებელს ან Boss-ს შეუძლია.');
   let assigneeId = cur.assignee_id;
   if (x.assigneeId !== undefined) {
     if (isMgr(user)) { await resolveTaskAssignee(db, x.assigneeId, cur.assignee_id); assigneeId = x.assigneeId; }
@@ -84,7 +84,7 @@ export const onRequestDelete = handler(async ({ params, env, data }) => {
   const id = parseId(params.id), db = env.DB, user = data.user;
   const cur = await db.prepare('SELECT id, created_by FROM tasks WHERE id = ?').bind(id).first();
   if (!cur) throw new HttpError(404, 'დავალება ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
-  if (data.scope === 'own' && cur.created_by !== user.id) throw forbidden('სხვის მიერ შექმნილი დავალების წაშლა მხოლოდ მფლობელს შეუძლია.');
+  if (data.scope === 'own' && cur.created_by !== user.id) throw forbidden('სხვის მიერ შექმნილი დავალების წაშლა მხოლოდ Boss-ს შეუძლია.');
   await dropPhotos(env, db, 'task_id = ?', [id]);
   const [, del] = await db.batch([taskNotifDeleteStmt(db, id), db.prepare('DELETE FROM tasks WHERE id = ?').bind(id)]);
   if (!del.meta.changes) throw new HttpError(404, 'დავალება ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');

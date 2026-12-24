@@ -27,7 +27,7 @@ export const onRequestPut = handler(async ({ params, request, env, data }) => {
     const role = cleanRole(b.role);
     if (role !== cur.role) {
       if (self) throw new HttpError(400, 'საკუთარ როლს ვერ შეცვლით.');
-      if (cur.role === 'owner' && cur.active && !(await otherActiveOwners(db, id))) throw new HttpError(400, 'უკანასკნელი მფლობელის როლს ვერ შეცვლით.');
+      if (cur.role === 'owner' && cur.active && !(await otherActiveOwners(db, id))) throw new HttpError(400, 'უკანასკნელი Boss-ის როლს ვერ შეცვლით.');
       set('role', role);
     }
   }
@@ -36,7 +36,7 @@ export const onRequestPut = handler(async ({ params, request, env, data }) => {
     if (active !== cur.active) {
       if (!active) {
         if (self) throw new HttpError(400, 'საკუთარ თავს ვერ გათიშავთ.');
-        if (cur.role === 'owner' && !(await otherActiveOwners(db, id))) throw new HttpError(400, 'უკანასკნელ მფლობელს ვერ გათიშავთ.');
+        if (cur.role === 'owner' && !(await otherActiveOwners(db, id))) throw new HttpError(400, 'უკანასკნელ Boss-ს ვერ გათიშავთ.');
         bump = true;
       }
       set('active', active);
@@ -66,7 +66,7 @@ export const onRequestDelete = handler(async ({ params, env, data }) => {
   if (id === data.user.id) throw new HttpError(400, 'საკუთარ თავს ვერ წაშლით.');
   const cur = await db.prepare('SELECT id, role, active FROM users WHERE id = ?').bind(id).first();
   if (!cur) throw notFound();
-  if (cur.role === 'owner' && cur.active && !(await otherActiveOwners(db, id))) throw new HttpError(400, 'უკანასკნელ მფლობელს ვერ წაშლით.');
+  if (cur.role === 'owner' && cur.active && !(await otherActiveOwners(db, id))) throw new HttpError(400, 'უკანასკნელ Boss-ს ვერ წაშლით.');
   const used = await db.prepare(`SELECT (SELECT COUNT(*) FROM orders WHERE created_by = ?1 OR updated_by = ?1) + (SELECT COUNT(*) FROM write_offs WHERE created_by = ?1 OR updated_by = ?1) + (SELECT COUNT(*) FROM media WHERE created_by = ?1 OR updated_by = ?1) + (SELECT COUNT(*) FROM orders WHERE assignee_id = ?1) + (SELECT COUNT(*) FROM order_history WHERE user_id = ?1) + (SELECT COUNT(*) FROM tasks WHERE created_by = ?1 OR updated_by = ?1 OR completed_by = ?1 OR assignee_id = ?1) + (SELECT COUNT(*) FROM task_comments WHERE user_id = ?1) + (SELECT COUNT(*) FROM checklist_run_items WHERE checked_by = ?1) + (SELECT COUNT(*) FROM checklist_log WHERE user_id = ?1) + (SELECT COUNT(*) FROM checklist_templates WHERE created_by = ?1 OR updated_by = ?1) + (SELECT COUNT(*) FROM shifts WHERE user_id = ?1 OR created_by = ?1 OR updated_by = ?1) + (SELECT COUNT(*) FROM shift_presets WHERE created_by = ?1 OR updated_by = ?1) + (SELECT COUNT(*) FROM chat_messages WHERE user_id = ?1) + (SELECT COUNT(*) FROM chat_mentions WHERE user_id = ?1) + (SELECT COUNT(*) FROM automations WHERE user_id = ?1 OR created_by = ?1 OR updated_by = ?1) AS n`).bind(id).first('n');
   if (used > 0) throw new HttpError(409, 'ამ თანამშრომელს ჩანაწერები აქვს, ამიტომ წაშლა შეუძლებელია. გააუქმეთ მისი წვდომა დეაქტივაციით.');
   await db.prepare('DELETE FROM users WHERE id = ?').bind(id).run();

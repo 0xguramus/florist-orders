@@ -49,7 +49,8 @@ async function apiRaw(path, method, body) {
 const db = { flowers: [], orders: [], writeoffs: [], team: [], tasks: [], cl: { date: null, runs: [] }, shifts: { date: null, today: [] } };
 /* ---------- მომხმარებელი და უფლებები (სერვერი მაინც თვითონ ამოწმებს; აქ მხოლოდ ზედმეტი ღილაკები იმალება) ---------- */
 let ME = null;
-const ROLE_KA = { owner: 'მფლობელი', florist: 'ფლორისტი' };
+const ROLE_KA = { owner: 'Boss', florist: 'ფლორისტი' };
+const nameRole = u => { const r = ROLE_KA[u.role] || u.role; return esc(u.name === r ? r : `${u.name} · ${r}`); };   // „Boss · Boss“ რომ არ გამოვიდეს
 const isRole = (...r) => !!ME && r.includes(ME.role);
 const isOwner = () => isRole('owner');
 const can = {
@@ -1208,7 +1209,7 @@ function openTaskForm(t, pre = {}) {
     asg.disabled = false;
   } else {                                                       // ფლორისტი: ახალ დავალებას თავის თავს ან მფლობელს აძლევს; რედაქტირებისას შემსრულებელი არ იცვლება
     const owners = t ? [] : db.team.filter(m => m.role === 'owner');
-    asg.innerHTML = `<option value="${ME.id}">მე (${esc(ME.name)})</option>` + owners.map(m => `<option value="${m.id}">${esc(m.name)} · ${ROLE_KA.owner}</option>`).join('');
+    asg.innerHTML = `<option value="${ME.id}">მე (${esc(ME.name)})</option>` + owners.map(m => `<option value="${m.id}">${nameRole(m)}</option>`).join('');
     asg.value = String(ME.id); asg.disabled = !owners.length;
   }
   const ord = $('#tfm-order'), cur = t?.orderId;
@@ -3014,7 +3015,7 @@ function renderAutomations() {
       <button class="btn danger sm" data-audel="${r.id}"><svg class="ic"><use href="#i-trash"/></svg>წაშლა</button>
     </div>
   </article>`).join('') || `<div class="muted-card au-empty"><p>წესი ჯერ არ არის. მაგალითად:</p>
-    <ul><li>როცა ახალი გაყიდვა ჩაიწერება, შეატყობინე მფლობელს</li><li>როცა მდგომარეობა გახდება „მოსამზადებელი“, შექმენი დავალება „ბარათის დაწერა“</li></ul></div>`;
+    <ul><li>როცა ახალი გაყიდვა ჩაიწერება, შეატყობინე Boss-ს</li><li>როცა მდგომარეობა გახდება „მოსამზადებელი“, შექმენი დავალება „ბარათის დაწერა“</li></ul></div>`;
 }
 function auFormSync() {
   const trig = $('#au-trigger').value, act = $('#au-action').value;
@@ -3023,7 +3024,7 @@ function auFormSync() {
   $('#au-user-l').querySelector('span').textContent = act === 'task' ? 'შემსრულებელი (არასავალდებულო)' : 'ვის შეატყობინოს';
   const sel = $('#au-user'), keep = sel.value;
   const people = db.team.filter(u => u.active !== false);
-  sel.innerHTML = (act === 'task' ? '<option value="">არავინ</option>' : '<option value="" disabled>აირჩიეთ…</option>') + people.map(u => `<option value="${u.id}">${esc(u.name)} · ${esc(ROLE_KA[u.role] || u.role)}</option>`).join('');
+  sel.innerHTML = (act === 'task' ? '<option value="">არავინ</option>' : '<option value="" disabled>აირჩიეთ…</option>') + people.map(u => `<option value="${u.id}">${nameRole(u)}</option>`).join('');
   sel.value = keep && people.some(u => String(u.id) === keep) ? keep : '';
 }
 function openAutoForm(r) {

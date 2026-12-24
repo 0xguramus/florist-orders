@@ -209,3 +209,6 @@ Three layers, because iOS treats them differently: the viewport limit (`maximum-
 
 ## A florist can give a task to the owner (no schema change)
 A florist's new task goes to themselves (default) or to an active owner; the form lists only those, and `POST /api/tasks` refuses anyone else. The owner gets the usual „ახალი დავალება მოგენიჭათ“ notification and sees it among their own tasks; the florist finds it under „ყველა“ and may delete it, as any task they created. Changing the performer of an existing task stays with the owner.
+
+## The owner is shown as „Boss“
+Everywhere people read the app, the `owner` role is called „Boss“ (`ROLE_KA`, the refusal messages, the name of a new database's first account). The role key, the login name and permissions are unchanged. Where an account's name equals its role label the label is not repeated (`nameRole`). Entries in `order_history` keep the name as it was when they were written.

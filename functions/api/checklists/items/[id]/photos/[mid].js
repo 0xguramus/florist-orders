@@ -23,8 +23,8 @@ export const onRequestDelete = handler(async ({ params, env, data }) => {
   const m = await env.DB.prepare(LINKED).bind(itemId, parseId(params.mid)).first();
   if (!m) throw gone();
   if (!isMgr(user)) {
-    if (m.created_by !== user.id) throw forbidden('სხვის ატვირთულ ფოტოს მხოლოდ მფლობელი წაშლის.');
-    if (row.checked) throw forbidden('მონიშნული პუნქტის ფოტოს წაშლა მხოლოდ მფლობელს შეუძლია.');
+    if (m.created_by !== user.id) throw forbidden('სხვის ატვირთულ ფოტოს მხოლოდ Boss წაშლის.');
+    if (row.checked) throw forbidden('მონიშნული პუნქტის ფოტოს წაშლა მხოლოდ Boss-ს შეუძლია.');
   }
   await removeMediaRows(env, [m]);
   return json({ ok: true });

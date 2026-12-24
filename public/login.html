@@ -78,7 +78,7 @@ button.go:disabled{opacity:.7;cursor:progress}
 for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 (() => {
   const f = document.getElementById('f'), pw = document.getElementById('pw'), err = document.getElementById('err'), go = document.getElementById('go');
-  const MSG = { bad: 'მომხმარებლის სახელი ან პაროლი არასწორია.', many: 'ძალიან ბევრი მცდელობა. სცადეთ 15 წუთში.', off: 'ეს ანგარიში გათიშულია. მიმართეთ მფლობელს.' };
+  const MSG = { bad: 'მომხმარებლის სახელი ან პაროლი არასწორია.', many: 'ძალიან ბევრი მცდელობა. სცადეთ 15 წუთში.', off: 'ეს ანგარიში გათიშულია. მიმართეთ Boss-ს.' };
   const un = document.getElementById('un'), KEY = 'ft:login', CACHE = 'ft:data:v1';
   // ამ მოწყობილობაზე ბოლოს შესული ადამიანის სახელი ახსოვს; ახალ ტელეფონზე ველი ცარიელია
   try { un.value = localStorage.getItem(KEY) || ''; } catch (e) {}
