@@ -74,7 +74,7 @@ export async function findOverlaps(db, { userId, date, start, end, excludeId = 0
 
 // ფლორისტი (scope = 'own') მხოლოდ საკუთარ ცვლას მართავს: ვისია ცვლა (user_id), და არა ვინ ჩაწერა
 export function requireOwnShift(data, userId) {
-  if (data.scope !== 'any' && userId !== data.user.id) throw forbidden('სხვისი ცვლის ჩაწერა ან შეცვლა მხოლოდ მფლობელს შეუძლია.');
+  if (data.scope !== 'any' && userId !== data.user.id) throw forbidden('სხვისი ცვლის ჩაწერა ან შეცვლა მხოლოდ Boss-ს შეუძლია.');
 }
 
 export async function requireUser(db, id, { mustBeActive = true } = {}) {
