@@ -1,16 +1,14 @@
-import { handler, json, loadAll } from '../_lib/db.js';
+import { handler, json, allFrom, ALL_COUNT } from '../_lib/db.js';
 import { publicUser } from '../_lib/users.js';
-import { loadDay, tbilisiToday } from '../_lib/checklists.js';
-import { loadRange } from '../_lib/shifts.js';
+import { dayFrom, tbilisiToday, DAY_COUNT } from '../_lib/checklists.js';
+import { shiftOut } from '../_lib/shifts.js';
 import { pickList } from '../_lib/stock.js';
+import { bootstrapStmts } from '../_lib/preload.js';
 
 // GET /api/bootstrap — current user + flowers + orders + write-offs + tasks + today's checklists and shifts
 export const onRequestGet = handler(async ({ env, data }) => {
-  const date = tbilisiToday();
-  const [all, runs, today] = await Promise.all([
-    loadAll(env.DB),
-    loadDay(env.DB, data.user, date),
-    loadRange(env.DB, date, date),
-  ]);
+  const date = data.preDate ?? tbilisiToday(), res = data.pre ?? await env.DB.batch(bootstrapStmts(env.DB, date));
+  const all = allFrom(res.slice(0, ALL_COUNT)), today = res.at(-1).results.map(shiftOut);
+  const runs = await dayFrom(env.DB, data.user, date, res.slice(ALL_COUNT, ALL_COUNT + DAY_COUNT));
   return json({ me: publicUser(data.user), ...all, flowers: pickList(env, all.flowers), flowapp: !!env.STOCK_DB, checklists: { date, runs }, shifts: { date, today } });
 });

@@ -37,10 +37,11 @@ export async function readStock(env) {
    flowers.stock_id = FlowApp-ის პროდუქტის id. FlowApp-ში დამატებული აქაც ემატება, სახელშეცვლილს სახელი ეცვლება, გათიშული სიიდან ქრება.
    ჩვენი ძველი სია (stock_id ცარიელია) და უკვე ჩაწერილი გაყიდვები ხელუხლებელია: ჩანაწერს თავისი სახელი order_items-ში აქვს შენახული.
    აბრუნებს Map-ს: პროდუქტის id → ჩვენი flower id. */
-export async function syncFlowers(db, items) {
-  const load = async () => (await db.prepare('SELECT id, name, active, stock_id FROM flowers').all()).results;
+export const flowerRowsStmt = db => db.prepare('SELECT id, name, active, stock_id FROM flowers');
+export async function syncFlowers(db, items, known = null) {
+  const load = async () => (await flowerRowsStmt(db).all()).results;
   const mapOf = rows => new Map(rows.filter(f => f.stock_id).map(f => [f.stock_id, f.id]));
-  const rows = await load();
+  const rows = known ?? await load();
   if (!items.length) return mapOf(rows);   // ცარიელი პასუხით სიას არ ვშლით
   const linked = new Map(rows.filter(f => f.stock_id).map(f => [f.stock_id, f])), names = new Map(rows.map(f => [f.name.toLowerCase(), f])), now = new Set(items.map(p => p.id));
   const st = [];

@@ -95,6 +95,7 @@ export async function makeApp(envExtra = {}) {
       let b = body;
       if (body !== undefined && !(body instanceof Uint8Array) && !(body instanceof ArrayBuffer) && typeof body !== 'string') { b = JSON.stringify(body); h['content-type'] ??= 'application/json'; }
       const res = await raw(new Request(ORIGIN + path, { method, headers: h, body: b }));
+      await t.settle();   // ფონური სამუშაო (შეტყობინებები) დასრულდეს, რომ ტესტმა შედეგი ნახოს
       const out = { status: res.status, headers: res.headers, res };
       const type = res.headers.get('content-type') || '';
       if (asJson && type.includes('application/json')) out.body = await res.json();

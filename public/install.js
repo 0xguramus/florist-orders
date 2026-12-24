@@ -1,7 +1,34 @@
 // PWA: service worker და ფანჯარა „ეკრანზე დაყენება“ (მხოლოდ მთავარ გვერდზე, ანუ შესვლის შემდეგ; იტვირთება app.js-ის მერე).
 // თავისით მხოლოდ ტელეფონზე ჩნდება: „მოგვიანებით“ 7 დღით მალავს, სულ არაუმეტეს 3-ჯერ. ნებისმიერ დროს იხსნება მენიუდან.
 (() => {
-  if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  if ('serviceWorker' in navigator) {
+    const sw = navigator.serviceWorker, t0 = Date.now(), mine = new URL(document.currentScript.src).searchParams.get('v');
+    let had = !!sw.controller, stale = false, touched = false, checked = t0, reg = null;
+    window.addEventListener('load', async () => {
+      try { reg = await sw.register('/sw.js'); } catch { /* აპი მის გარეშეც მუშაობს */ }
+    });
+    // ახალი ვერსია უკვე ჩაიწერა: გვერდი თავისით იტვირთება თავიდან, ოღონდ მხოლოდ მაშინ, როცა არაფერი იკარგება —
+    // ახლახან გახსნილზე, სანამ ხელი არ უხლია, ან აპში დაბრუნებისას
+    const idle = () => booted && document.body.dataset.view === 'orders' && !document.querySelector('dialog[open]') && !$('#search').value && !inflight && editingId == null && !hasDraft() && !$('#w-rows .row') && !UP.busy
+      && !CHAT.out.length && ![...CHAT.drafts.values()].some(d => d.pend?.length) && navigator.onLine;
+    const renew = () => {
+      if (!stale || document.visibilityState !== 'visible' || !idle()) return;
+      try { const k = 'ft:renew'; if (Date.now() - (+sessionStorage.getItem(k) || 0) < 60000) return; sessionStorage.setItem(k, Date.now()); } catch { return; }
+      location.reload();
+    };
+    for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { touched = true; }, { capture: true, once: true });
+    sw.addEventListener('controllerchange', async () => {
+      if (!had) { had = true; return; }
+      const ks = await caches.keys().catch(() => []);   // შექმნის რიგით: ბოლო ახალი ვერსიისაა. ეს გვერდი შეიძლება უკვე ახალი იყოს
+      stale = ks.length > 0 && ks.at(-1) !== 'ft-static-v' + mine;
+      if (!touched && Date.now() - t0 < 15000) renew();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      renew();
+      if (Date.now() - checked > 30 * 60000) { checked = Date.now(); reg?.update().catch(() => {}); }   // დიდხანს ღია აპმაც გაიგოს ახალი ვერსია
+    });
+  }
 
   const KEY = 'ft:install', WAIT = 7 * 864e5, MAX = 3;
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;

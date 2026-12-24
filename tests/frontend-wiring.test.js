@@ -23,6 +23,9 @@ test('every view in the "more" menu has a section', () => {
 test('asset versions match between pages', () => {
   const versions = new Set([...html.matchAll(/\?v=(\d+)/g), ...readFileSync(new URL('../public/login.html', import.meta.url), 'utf8').matchAll(/\?v=(\d+)/g)].map(m => m[1]));
   assert.equal(versions.size, 1, [...versions].join(','));
+  // service worker ამავე ვერსიის ჩარჩოს ინახავს: ნომერი თუ არ გაიზარდა, ტელეფონები ძველზე დარჩება
+  const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+  assert.equal(/const CACHE = 'ft-static-v(\d+)'/.exec(sw)[1], [...versions][0]);
 });
 
 test('the page cannot be zoomed by pinch, double tap or focusing a field', () => {

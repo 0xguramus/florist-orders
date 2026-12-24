@@ -58,10 +58,8 @@ export function parseRange(url) {
 const SEL = `SELECT s.id, s.user_id, u.name, u.role, s.date, s.start_time, s.end_time, s.note
   FROM shifts s JOIN users u ON u.id = s.user_id`;
 
-export async function loadRange(db, from, to) {
-  const { results } = await db.prepare(`${SEL} WHERE s.date >= ? AND s.date <= ? ORDER BY s.date, s.start_time, s.id`).bind(from, to).all();
-  return results.map(shiftOut);
-}
+export const rangeStmt = (db, from, to) => db.prepare(`${SEL} WHERE s.date >= ? AND s.date <= ? ORDER BY s.date, s.start_time, s.id`).bind(from, to);
+export const loadRange = async (db, from, to) => (await rangeStmt(db, from, to).all()).results.map(shiftOut);
 
 // ორი ცვლა ემთხვევა, თუ დროის შუალედები იკვეთება (საზღვარი, მაგ. 15:00, გადაფარვად არ ითვლება)
 export const overlapsTime = (a, b) => a.start < b.end && b.start < a.end;
@@ -95,10 +93,8 @@ export async function insertShift(db, t, by) {
   return r.id;
 }
 
-export async function loadPresets(db) {
-  const { results } = await db.prepare('SELECT id, name, start_time, end_time, sort FROM shift_presets ORDER BY sort, id').all();
-  return results.map(presetOut);
-}
+export const presetsStmt = db => db.prepare('SELECT id, name, start_time, end_time, sort FROM shift_presets ORDER BY sort, id');
+export const loadPresets = async db => (await presetsStmt(db).all()).results.map(presetOut);
 
 // ზუსტი დუბლიკატი (იგივე ადამიანი, დღე და საათები) — კოპირებისას/გამეორებისას გამოტოვდება
 export const stamp = s => `${s.userId}:${s.date}:${s.start}:${s.end}`;

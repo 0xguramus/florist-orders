@@ -43,7 +43,7 @@ async function apiRaw(path, method, body) {
     throw new ApiError('ინტერნეტთან კავშირი ვერ მოხერხდა. შეამოწმეთ ინტერნეტი და სცადეთ თავიდან.', 0);
   }
   setNet(true);
-  if (r.status === 401) { clearCache(); location.href = '/login'; throw new ApiError('სესია ამოიწურა. შედით თავიდან.', 401); }
+  if (r.status === 401) { clearCache().then(() => { location.href = '/login'; }); throw new ApiError('სესია ამოიწურა. შედით თავიდან.', 401); }
   const data = await r.json().catch(() => null);
   if (!r.ok) throw new ApiError(data?.error || `შეცდომა (${r.status}). სცადეთ თავიდან.`, r.status);
   return data;
@@ -129,7 +129,17 @@ function loadCache() {
   } catch {}
   return null;
 }
-function clearCache() { try { localStorage.removeItem(CACHE_KEY); localStorage.removeItem(CH_KEY); } catch {} }
+function clearCache() {
+  try { localStorage.removeItem(CACHE_KEY); localStorage.removeItem(CH_KEY); } catch {}
+  return dropShell().catch(() => {});
+}
+let shellKept = false;
+function keepShell() {   // სერვერმა მონაცემები მოგვცა, ანუ შესული ვართ: ჩარჩოს შენახვა შეიძლება, თუ ჯერ არ არის
+  if (shellKept || !navigator.serviceWorker) return;
+  shellKept = true; navigator.serviceWorker.ready.then(r => r.active?.postMessage({ type: 'shell' })).catch(() => {});
+}
+// გასვლის მერე მთავარი გვერდი ისევ სერვერმა უნდა მოგვცეს (ანუ შესვლის გვერდზე გადაგვიყვანოს)
+async function dropShell() { if (window.caches) for (const k of await caches.keys()) await (await caches.open(k)).delete('/'); }
 function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.flowapp = !!d.flowapp; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; db.cl = d.checklists || { date: null, runs: [] }; db.shifts = d.shifts || { date: null, today: [] }; }
 
 // ერთი მოთხოვნა (/api/bootstrap) ყველაფრისთვის; შედეგი მხოლოდ მაშინ ვრცელდება, თუ შუალედში ლოკალური ცვლილება არ მომხდარა
@@ -139,7 +149,7 @@ function sync() {
     const seq = mutSeq;
     syncing = api('bootstrap').then(d => {
       if (seq !== mutSeq || inflight) return; // ძველი პასუხია — შემდეგ ჯერზე
-      applyData(d); lastSync = Date.now(); saveCache();
+      applyData(d); lastSync = Date.now(); saveCache(); keepShell();
       applyRole(); refreshPicks(); renderCurrent();
      
       if ($('#dlg-cl').open) renderChecklist();
@@ -1408,7 +1418,7 @@ function xhrSend(method, url, body, headers = {}, onProgress) {
     x.onerror = x.ontimeout = () => reject(new ApiError('ინტერნეტთან კავშირი ვერ მოხერხდა. შეამოწმეთ ინტერნეტი და სცადეთ თავიდან.', 0));
     x.onload = () => {
       let d = null; try { d = JSON.parse(x.responseText); } catch {}
-      if (x.status === 401) { clearCache(); location.href = '/login'; return reject(new ApiError('სესია ამოიწურა. შედით თავიდან.', 401)); }
+      if (x.status === 401) { clearCache().then(() => { location.href = '/login'; }); return reject(new ApiError('სესია ამოიწურა. შედით თავიდან.', 401)); }
       if (x.status >= 200 && x.status < 300) resolve(d);
       else reject(new ApiError(d?.error || `შეცდომა (${x.status}). სცადეთ თავიდან.`, x.status));
     };
@@ -1662,7 +1672,7 @@ $('#v-del').onclick = async () => {
 /* ---------- გასვლა ---------- */
 async function doLogout() {
   if (!confirm('გამოხვიდეთ ანგარიშიდან?')) return;
-  clearCache();
+  await clearCache();
   await window.pushOff?.();   // ამ მოწყობილობაზე შეტყობინებებიც წყდება
   try { await fetch('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', credentials: 'same-origin' }); } catch {}
   location.replace('/login');
@@ -3440,7 +3450,7 @@ async function boot() {
     return;
   }
   lastSync = Date.now();
-  startUI(); saveCache();
+  startUI(); saveCache(); keepShell();
 }
 $('#btn-retry').onclick = boot;
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') maybeSync(10000); });

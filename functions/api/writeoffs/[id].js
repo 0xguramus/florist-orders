@@ -13,8 +13,8 @@ export const onRequestGet = handler(async ({ params, env }) => {
 export const onRequestPut = handler(async ctx => {
   const { params, request, env, data } = ctx;
   const id = parseId(params.id), db = env.DB;
-  const w = await validateWriteOff(db, await readJson(request));
-  const [was] = await loadWriteOffs(db, 'WHERE o.id = ?', [id]);
+  const body = await readJson(request);
+  const [w, [was]] = await Promise.all([validateWriteOff(db, body), loadWriteOffs(db, 'WHERE o.id = ?', [id])]);
   const res = await db.batch([
     db.prepare(`UPDATE write_offs SET date = ?, reason = ?, note = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?`).bind(w.date, w.reason, w.note, data.user.id, id),
     db.prepare('DELETE FROM write_off_items WHERE write_off_id = ?').bind(id),
