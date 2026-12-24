@@ -205,3 +205,6 @@ Three layers, because iOS treats them differently: the viewport limit (`maximum-
 - **Undo**: after „გაიყიდა“ or „გაუქმება“ the message has a „დაბრუნება“ button for six seconds. Messages shown while a dialog is open appear inside it, otherwise the backdrop would cover them.
 - **States**: one line when there is no internet, one line when an unfinished sale is reopened, „ფასი არ წერია“ on a sale without a price. Leaving an edit returns to the same place in the list.
 - Small grey text has a contrast of at least 4.5:1 in both themes (tested), and touch targets are 44 px. The login page no longer fills in a user name on a new device.
+
+## A florist can give a task to the owner (no schema change)
+A florist's new task goes to themselves (default) or to an active owner; the form lists only those, and `POST /api/tasks` refuses anyone else. The owner gets the usual „ახალი დავალება მოგენიჭათ“ notification and sees it among their own tasks; the florist finds it under „ყველა“ and may delete it, as any task they created. Changing the performer of an existing task stays with the owner.

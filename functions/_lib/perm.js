@@ -6,7 +6,7 @@
 //
 //   owner   everything, including staff management (/api/users)
 //   florist sales, write-offs, media; add flowers; delete only records they created themselves
-//   tasks   everyone sees all tasks and comments; owner creates/assigns/edits/deletes anything; florist creates for themselves, changes status of their own or unassigned tasks, deletes only their own
+//   tasks   everyone sees all tasks and comments; owner creates/assigns/edits/deletes anything; florist creates for themselves or for the owner, changes status of their own or unassigned tasks, deletes only their own
 //   checklists  florists see and tick the ones meant for florists; the owner sees all and manages templates and history
 //   chat    everyone
 //   notifications  everyone, own only (handlers filter by user_id)
