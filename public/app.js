@@ -237,7 +237,7 @@ function show(view) {
   const now = new Date(), sub = $('#hd-sub');
   sub.hidden = view !== 'orders'; sub.textContent = `${WEEKDAY_KA[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`;
   $('#new-back').hidden = view !== 'new';
-  const tabOf = ['orders', 'new', 'writeoff'].includes(view) ? view : 'more';
+  const tabOf = ['orders', 'new', 'chat', 'writeoff'].includes(view) ? view : 'more';
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === tabOf));
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   document.body.dataset.view = view;
@@ -249,7 +249,8 @@ function show(view) {
   maybeSync(); if (usesStock(view)) loadStock();
 }
 $$('.tab').forEach(t => t.addEventListener('click', () => {
-  t.dataset.view === 'more' ? openMore() : show(t.dataset.view);
+  const v = t.dataset.view;
+  if (v === 'more') openMore(); else if (v === 'chat') openChat('all'); else show(v);   // ჩატის ღილაკი პირდაპირ მთავარ ჩატს ხსნის
 }));
 function openMore() {
   $$('#dlg-more [data-go]').forEach(b => { b.hidden = !canSee(b.dataset.go); });
@@ -261,12 +262,9 @@ function openMore() {
 $('#dlg-more').addEventListener('click', e => {
   const b = e.target.closest('[data-go]'); if (!b) return;
   $('#dlg-more').close();
-  if (b.dataset.go === 'chat') openChatHome(); else show(b.dataset.go);
+  show(b.dataset.go);
 });
-// ჩატის სია: „მეტიდან“ და ზედა ზოლის ღილაკიდან
-function openChatHome() { chLeave(); show('chat'); loadChatList(); }
-$('#btn-chat').onclick = openChatHome;
-// „მეტის“ ნიშანი: ჩემი ღია დავალებები. წაუკითხავ ჩატს თავისი ღილაკი აჩვენებს ზედა ზოლში
+// „მეტის“ ნიშანი: ჩემი ღია დავალებები. წაუკითხავ ჩატს თავისი ღილაკი აჩვენებს
 function updateMoreBadge() {
   const t = $('#tasks-badge'), b = $('#more-badge');
   b.hidden = t.hidden; b.textContent = t.textContent; b.classList.toggle('late', t.classList.contains('late'));
@@ -2582,7 +2580,7 @@ let booted = false;
 const CHAT = { list: null, listAt: 0, listErr: '', cur: null, msgs: [], more: false, readId: 0, order: null, now: null, loaded: false, err: '', busy: false /* რომელ საუბარს ველოდებით */, pend: [], editId: null, menu: null,
   newFrom: null, goto: null, opening: false, stick: true, below: 0, cache: new Map(), drafts: new Map(), out: [], sending: false, seen: [], want: new Map() /* ჩემი გულები, რომლებიც სერვერამდე ჯერ არ მისულა: id → { on, busy } */, keys: new Map(), local: new Map(), me: null };
 const CH_NAMES = { all: 'მთელი გუნდი' };
-const CH_SUB = { all: 'ყველა თანამშრომელი' };
+const CH_SUB = { all: 'საერთო ჩატი' };
 const isOrderCh = ch => /^order:\d+$/.test(ch || '');
 const chOrderId = ch => Number(String(ch).slice(6));
 // გაყიდვის საუბარს ყვავილებით ვცნობთ: ერთ დღეს რამდენიმე გაყიდვაა და მარტო თარიღი ვერ არჩევს
@@ -2618,8 +2616,16 @@ function chPreview(ch, last) {
 
 function updateChatBadge() {
   const b = $('#chat-badge'), L = CHAT.list; if (!b || !L) return;
-  for (const x of [b, $('#chat-top-badge')]) { x.hidden = !L.unread; x.textContent = L.unread > 99 ? '99+' : String(L.unread); x.classList.toggle('late', L.mentions > 0); }
-  for (const x of [$('#btn-chat'), $('#dlg-more [data-go=chat]')]) x.setAttribute('aria-label', L.unread ? `ჩატი: წაუკითხავი ${L.unread}${L.mentions ? `, მოგიხსენიეს ${L.mentions}-ჯერ` : ''}` : 'ჩატი');
+  b.hidden = !L.unread; b.textContent = L.unread > 99 ? '99+' : String(L.unread); b.classList.toggle('late', L.mentions > 0);
+  chOtherBtn();
+  $('.tab[data-view=chat]').setAttribute('aria-label', L.unread ? `ჩატი: წაუკითხავი ${L.unread}${L.mentions ? `, მოგიხსენიეს ${L.mentions}-ჯერ` : ''}` : 'ჩატი');
+}
+// მთავარი ჩატიდან გაყიდვების საუბრებში: ღილაკი ჩანს, თუ ასეთი საუბარი არსებობს, და იქაურ წაუკითხავს ითვლის
+function chOtherBtn() {
+  const b = $('#ch-other'), L = CHAT.list, n = L ? L.threads.reduce((s, t) => s + t.unread, 0) : 0, c = $('b', b);
+  b.hidden = CHAT.cur !== 'all' || !L?.threads.length;
+  c.hidden = !n; c.textContent = n > 99 ? '99+' : String(n); c.classList.toggle('at', !!L?.threads.some(t => t.mentions));
+  b.setAttribute('aria-label', `სხვა საუბრები${n ? `: წაუკითხავი ${n}` : ''}`);
 }
 const onChatList = () => document.body.dataset.view === 'chat' && !CHAT.cur;
 async function loadChatList() {
@@ -2633,7 +2639,7 @@ async function loadChatList() {
 }
 const chErr = (msg, attr) => `<div class="ch-empty"><p>${esc(msg)}</p><button type="button" class="btn ghost" ${attr}>თავიდან ცდა</button></div>`;
 function chRow(ch, title, sub, last, unread, mentions, icon) {
-  return `<button type="button" class="chr${unread ? ' unread' : ''}" data-ch="${esc(ch)}">
+  return `<button type="button" class="chr${unread ? ' unread' : ''}${ch === 'all' ? ' main' : ''}" data-ch="${esc(ch)}">
     <span class="chr-ic"><svg class="ic"><use href="#${icon}"/></svg></span>
     <span class="chr-main"><b>${title}</b>${sub ? `<span class="chr-sub">${sub}</span>` : ''}<small>${chPreview(ch, last)}</small></span>
     <span class="chr-side">${last ? `<small>${chTime(last.at)}</small>` : ''}${unread ? `<b class="cnt${mentions ? ' at' : ''}" aria-label="წაუკითხავი ${unread}">${mentions ? '@' : ''}${unread > 99 ? '99+' : unread}</b>` : ''}</span>
@@ -2660,6 +2666,9 @@ function chLeave() {
 }
 // msgId — შეტყობინება, რომლიდანაც გაიხსნა (ზარი ან ტელეფონის შეტყობინება)
 function openChat(ch, msgId = null) {
+  const from = document.body.dataset.view;
+  if (from && from !== 'chat') { chFrom = from; chFromY = window.scrollY; }
+  chList = from === 'chat' && (!CHAT.cur || chList);
   if (CHAT.cur !== ch) {
     chLeave();
     const c = CHAT.cache.get(ch);
@@ -2670,8 +2679,17 @@ function openChat(ch, msgId = null) {
   show('chat');
   if (CHAT.loaded) { toBottom(); pollThread(); } else loadThread();
 }
+// საუბრების სია: მთავარი ჩატიდან, ღილაკით „სხვა საუბრები“
 function closeChat() { chLeave(); renderChat(); window.scrollTo(0, 0); loadChatList(); }
-$('#ch-back').onclick = closeChat;
+$('#ch-other').onclick = closeChat;
+// „უკან“: სიიდან გახსნილი გაყიდვის საუბრიდან — სიაში; სხვა დროს იმ ეკრანზე და იმავე ადგილზე, საიდანაც ჩატში შევედით
+let chFrom = 'orders', chFromY = 0, chList = false;
+$('#ch-back').onclick = () => {
+  if (chList && CHAT.cur !== 'all') { closeChat(); return; }
+  const form = [backView, backY];
+  chLeave(); show(chFrom); window.scrollTo(0, chFromY); loadChatList();
+  if (chFrom === 'new') [backView, backY] = form;   // გაყიდვის ჩაწერა ჩატმა შეაწყვეტინა: ფორმა თავის „უკან“-ს ინარჩუნებს
+};
 $('#ch-order').onclick = () => { if (!isOrderCh(CHAT.cur)) return; const id = chOrderId(CHAT.cur); if (db.orders.some(o => sameId(o.id, id))) openOrder(id); else toast('ეს გაყიდვა სიაში ვერ მოიძებნა. განაახლეთ გვერდი.'); };
 
 function renderChat() {
@@ -2871,7 +2889,7 @@ function renderThread() {
   const ch = CHAT.cur; if (!ch) return;
   $('#ch-name').textContent = chTitle(ch);
   $('#ch-sub').innerHTML = isOrderCh(ch) ? (CHAT.order ? chOrderSub(CHAT.order) : '') : esc(CH_SUB[ch] || '');
-  $('#ch-order').hidden = !isOrderCh(ch);
+  $('#ch-order').hidden = !isOrderCh(ch); chOtherBtn();
   const out = CHAT.out.filter(x => x.ch === ch), rows = [];
   if (!CHAT.loaded) rows.push(CHAT.err ? ['err', chErr(CHAT.err, 'data-chretry')] : ['load', '<p class="meta ch-load">იტვირთება…</p>']);
   else if (!CHAT.msgs.length && !out.length) rows.push(['empty', `<div class="ch-empty"><svg class="ic"><use href="#i-chat"/></svg><p>${isOrderCh(ch) ? 'ამ გაყიდვაზე ჯერ არავის დაუწერია. აქ დაწერეთ ყველაფერი, რაც მას ეხება.' : 'ჯერ არავის დაუწერია. დაწერეთ პირველი შეტყობინება.'}</p></div>`]);

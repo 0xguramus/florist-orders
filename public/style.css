@@ -703,6 +703,12 @@ textarea::placeholder{color:var(--mu);opacity:.85}
 .chat-sec{margin:18px 4px 8px;font-size:13px;font-weight:600;color:var(--mu);text-transform:none;letter-spacing:.01em}
 .chat-list .meta{display:block;margin:4px 4px 0}
 .chr{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--card);border:0;border-radius:var(--r);padding:12px 14px;margin-bottom:8px;box-shadow:var(--sh);color:var(--tx);font:inherit}
+/* მთავარი ჩატი სიაშიც პირველი და გამორჩეულია */
+.chr.main{padding:16px 14px;background:var(--ac-2);box-shadow:inset 0 0 0 1.5px var(--ac-3)}
+.chr.main .chr-ic{width:48px;height:48px;background:var(--ac);color:var(--ac-tx)}
+.chr.main .chr-main b{font-size:17px;font-weight:700}
+.chr.main .chr-main small,.chr.main .chr-side small{color:var(--tx);opacity:.8}
+.ch-other{flex:none;display:flex;align-items:center;gap:7px;min-height:44px}
 .chr-ic{width:40px;height:40px;border-radius:12px;background:var(--ac-2);color:var(--ac);display:grid;place-items:center;flex:none}
 .chr-ic .ic{width:21px;height:21px}
 .chr-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -848,9 +854,6 @@ body.in-thread>#toast{bottom:calc(var(--kb) + var(--safe-b) + 84px)}
 /* შეტყობინებები (ზარი) */
 .bell{position:relative}
 .bell .tab-badge{top:-3px;right:-4px}
-/* ჩატის ღილაკი: გაყიდვის ჩაწერისას სათაურს ადგილს უთმობს, ჩატში კი ფერით ჩანს, რომ უკვე აქ ხართ */
-body[data-view=new] #btn-chat{display:none}
-body[data-view=chat] #btn-chat{background:var(--ac-2);color:var(--ac)}
 #dlg-notif .dlg-h h3{flex:1}
 .nt-all{min-height:44px;border:0;background:none;color:var(--ac);font:inherit;font-size:13px;font-weight:600;padding:6px 8px;margin-right:4px}
 .nt-push{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;margin:0 0 10px;padding:10px 14px;border:0;border-radius:var(--r-sm);background:var(--field);color:var(--tx);font:inherit;font-size:15px;font-weight:600;text-align:left}
@@ -975,11 +978,18 @@ body[data-view=chat] #btn-chat{background:var(--ac-2);color:var(--ac)}
 .icon-btn[data-close]{width:44px;height:44px;margin:-4px -6px -4px 0;flex:none}
 main{padding-bottom:calc(var(--tabbar) + var(--safe-b) + 28px)}
 
-/* ქვედა პანელი: სამი ჩანართი და გაყიდვის ღილაკი */
+/* ქვედა პანელი: ოთხი ჩანართი და გაყიდვის ღილაკი */
 .tab-new{flex:1.5;max-width:220px;display:flex;align-items:center;justify-content:center;gap:7px;height:52px;border:0;border-radius:16px;background:var(--ac);color:var(--ac-tx);font:inherit;font-size:16px;font-weight:700;transition:transform .12s}
 .tab-new .ic{stroke-width:2.6}
 .tab-new:active{transform:scale(.97)}
 .tab-new[hidden]{display:none}
+/* ტელეფონზე ღილაკი ჩანართივით ეწყობა: ნიშანი ზემოთ, სიტყვა ქვემოთ. ასე ხუთივე ვიწრო ეკრანზეც ეტევა */
+.tabbar .tab{padding:0;min-width:46px}
+@media(max-width:480px){
+  .tab{flex:1 1 auto}
+  .tab-new{flex:1.2 1 auto;flex-direction:column;gap:1px;padding:0 6px;font-size:13px}
+  .tab-new .ic{width:24px;height:24px}
+}
 body[data-view=new] .tabbar{display:none}
 body[data-view=new] main{padding-bottom:0}
 
@@ -1156,4 +1166,4 @@ dialog .dlg::after{content:"";display:block;height:18px}
   dialog .dlg::after{height:calc(18px + var(--safe-b))}
 }
 @keyframes sheetIn{from{transform:translateY(48px);opacity:0}to{transform:none;opacity:1}}
-@media(max-width:350px){.tab{font-size:11px}.tab-new{font-size:15px;gap:4px}.quick{gap:4px}}
+@media(max-width:350px){.tabbar{gap:2px;padding-left:max(6px,env(safe-area-inset-left));padding-right:6px}.tab{font-size:11px}.tab-new{font-size:12px}.quick{gap:4px}.ch-other{padding:4px 10px;font-size:13px;line-height:1.15;max-width:112px;white-space:normal;text-align:left}}
