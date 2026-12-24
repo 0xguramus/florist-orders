@@ -2137,6 +2137,7 @@ const shWd = d => new Date(d + 'T00:00:00Z').getUTCDay();
 const shRange = s => `${s.start}–${s.end}`;
 const shRangeShort = s => (s.start.endsWith(':00') && s.end.endsWith(':00')) ? `${s.start.slice(0, 2)}–${s.end.slice(0, 2)}` : shRange(s);
 const shMine = s => sameId(s.userId, ME.id);
+const shCanEdit = s => isOwner() || !s || shMine(s);   // ფლორისტი მხოლოდ საკუთარ ცვლას წერს და ცვლის (სერვერიც ამოწმებს)
 // იკვეთება, თუ საათები იკვეთება (15:00-ზე გადაბმა გადაფარვა არ არის)
 const shOverlap = (a, b) => a.userId === b.userId && a.date === b.date && a.id !== b.id && a.start < b.end && b.start < a.end;
 const shHasOverlap = s => SH.shifts.some(x => shOverlap(s, x));
@@ -2161,17 +2162,18 @@ function ensureShiftsUI() {
   $('#sh-prev').onclick = () => { SH.week = shShift(SH.week, -7); loadShifts(); };
   $('#sh-next').onclick = () => { SH.week = shShift(SH.week, 7); loadShifts(); };
   $('#sh-this').onclick = () => { SH.week = shWeekStart(tbToday()); loadShifts(); };
-  $('#sh-add').onclick = () => openShiftForm(null, { date: tbToday() });
+  $('#sh-add').onclick = () => openShiftForm(null, { date: SH.week === shWeekStart(tbToday()) ? tbToday() : SH.week });
   $('#sh-repeat').onclick = openRepeatForm;
   $('#sh-copy').onclick = copyPrevWeek;
   $('#sh-presets').onclick = openPresets;
   $('#sh-grid').addEventListener('click', e => {
     const chip = e.target.closest('[data-sid]'); if (chip) { openShiftForm(SH.shifts.find(s => sameId(s.id, chip.dataset.sid))); return; }
-    const add = e.target.closest('[data-shadd]'); if (add && isOwner()) openShiftForm(null, { date: add.dataset.date });
+    const add = e.target.closest('[data-shadd]'); if (add) openShiftForm(null, { date: add.dataset.date });
   });
 }
 async function loadShifts(force) {
   ensureShiftsUI();
+  if (force) CAL.shifts = {};   // კალენდარიც ახალ ცვლებს აჩვენებს
   const mon = SH.week, sun = shShift(mon, 6);
   if (!force && SH.loaded && SH.from === mon) { renderShifts(); return; }
   try {
@@ -2190,13 +2192,11 @@ function renderShifts() {
   ensureShiftsUI();
   $('#sh-week-label').textContent = shWeekTitle(SH.week);
   $('#sh-this').hidden = SH.week === shWeekStart(tbToday());
-  $('#sh-actions').hidden = !isOwner();
+  $('#sh-copy').hidden = $('#sh-presets').hidden = !isOwner();
   const mon = SH.week, days = shDays(mon), today = tbToday(), list = shVisible();
-  const cell = date => {
-    const items = list.filter(s => s.date === date);
-    const add = isOwner() ? `<button type="button" class="sh-add" data-shadd data-date="${date}" aria-label="ცვლის დამატება"><svg class="ic"><use href="#i-plus"/></svg></button>` : '';
-    return `<div class="sh-cell${date === today ? ' today' : ''}">${items.map(shChip).join('')}${add}</div>`;
-  };
+  const chipsOf = date => list.filter(s => s.date === date).map(shChip).join('');
+  const add = date => `<button type="button" class="sh-add" data-shadd data-date="${date}" aria-label="ცვლის დამატება: ${esc(DAY_KA[shWd(date)])}"><svg class="ic"><use href="#i-plus"/></svg></button>`;
+  const cell = date => `<div class="sh-cell${date === today ? ' today' : ''}">${chipsOf(date)}${add(date)}</div>`;
   // ფართო ეკრანი: ცხრილი; ვიწრო: დღეების სია
   const head = days.map(d => {
     const dt = new Date(d + 'T00:00:00Z');
@@ -2205,12 +2205,11 @@ function renderShifts() {
   const desk = `<div class="sh-desk">${head}${days.map(cell).join('')}</div>`;
   const mob = `<div class="sh-mob">${days.map(d => {
     const dt = new Date(d + 'T00:00:00Z');
-    const n = list.filter(s => s.date === d).length;
-    const opened = d === today || (SH.who === 'mine' && list.some(x => x.date === d));
-    return `<details class="sh-day${d === today ? ' today' : ''}" ${opened ? 'open' : ''}>
-      <summary><b>${esc(DAY_KA[shWd(d)])}, ${dt.getUTCDate()} ${MONTHS[dt.getUTCMonth()]}</b>${d === today ? '<span class="badge you">დღეს</span>' : ''}<span class="cnt">${n}</span></summary>
-      <div class="sh-block">${cell(d)}</div>
-    </details>`;
+    const items = chipsOf(d);
+    return `<section class="sh-day${d === today ? ' today' : ''}">
+      <div class="sh-day-h"><b>${esc(DAY_KA[shWd(d)])}, ${dt.getUTCDate()} ${MONTHS[dt.getUTCMonth()]}</b>${d === today ? '<span class="badge you">დღეს</span>' : ''}${add(d)}</div>
+      ${items ? `<div class="sh-block">${items}</div>` : ''}
+    </section>`;
   }).join('')}</div>`;
   const empty = !list.length ? `<p class="muted-card">${SH.who === 'mine' ? 'ამ კვირაში თქვენი ცვლა არ არის.' : 'ამ კვირაში ცვლა ჯერ არ არის.'}</p>` : '';
   $('#sh-grid').innerHTML = empty + desk + mob;
@@ -2237,25 +2236,26 @@ const fillPresets = (el, startEl, endEl) => {
   };
 };
 function openShiftForm(s, seed = {}) {
-  if (!isOwner() && !s) return;
-  SH.editing = s ? s.id : null;
-  $('#shf-title').textContent = s ? (isOwner() ? 'ცვლის რედაქტირება' : 'ცვლა') : 'ახალი ცვლა';
-  fillUserSel($('#shf-user'), s);
+  const can = shCanEdit(s);
+  SH.editing = s ? s.id : null; SH.can = can;
+  $('#shf-title').textContent = !can ? 'ცვლა' : s ? 'ცვლის რედაქტირება' : isOwner() ? 'ახალი ცვლა' : 'ჩემი ახალი ცვლა';
+  fillUserSel($('#shf-user'), s || (isOwner() ? null : { userId: ME.id, name: ME.name }));
+  $('#shf-user-l').hidden = can && !isOwner();   // საკუთარ ცვლაზე ფლორისტი თანამშრომელს არ ირჩევს
   $('#shf-date').value = s?.date || seed.date || tbToday();
   $('#shf-start').value = s?.start || ''; $('#shf-end').value = s?.end || '';
   $('#shf-note').value = s?.note || ''; $('#shf-err').textContent = '';
   fillPresets($('#shf-presets'), $('#shf-start'), $('#shf-end'));
   if (s) $$('#shf-presets .chip').forEach(b => b.classList.toggle('active', b.dataset.ps === `${s.start}|${s.end}`));
-  $('#shf-del').hidden = !s || !isOwner();
-  $('#shf-save').hidden = !isOwner();
-  $$('#sh-form select, #sh-form input').forEach(i => { i.disabled = !isOwner(); });
+  $('#shf-del').hidden = !s || !can;
+  $('#shf-save').hidden = $('#shf-presets').hidden = $('#shf-pre-h').hidden = !can;
+  $$('#sh-form select, #sh-form input').forEach(i => { i.disabled = !can; });
   $('#shf-warn').hidden = true;
   updateShiftWarn();
   $('#dlg-shift').showModal();
 }
 function updateShiftWarn() {
   const box = $('#shf-warn'); if (!box) return;
-  if (!isOwner()) { box.hidden = true; return; }
+  if (!SH.can) { box.hidden = true; return; }
   const userId = Number($('#shf-user').value), date = $('#shf-date').value, start = $('#shf-start').value, end = $('#shf-end').value;
   if (!userId || !date || !start || !end || start >= end) { box.hidden = true; return; }
   const draft = { id: SH.editing || 0, userId, date, start, end };
@@ -2273,7 +2273,7 @@ $('#shf-user').addEventListener('change', () => {
 });
 $('#sh-form').addEventListener('submit', async e => {
   e.preventDefault();
-  if (!isOwner()) return;
+  if (!SH.can) return;
   const err = $('#shf-err'), btn = $('#shf-save'); err.textContent = '';
   const body = { userId: Number($('#shf-user').value), date: $('#shf-date').value, start: $('#shf-start').value, end: $('#shf-end').value, note: $('#shf-note').value };
   if (!body.userId) { err.textContent = 'აირჩიეთ თანამშრომელი.'; return; }
@@ -2297,8 +2297,12 @@ $('#shf-del').onclick = async () => {
 };
 
 function openRepeatForm() {
-  fillUserSel($('#shr-user'));
-  $('#shr-days').innerHTML = WD_KA.map(([n, tx]) => `<button type="button" class="wd${n >= 1 && n <= 5 ? ' on' : ''}" data-wd="${n}" aria-pressed="${n >= 1 && n <= 5}">${tx}</button>`).join('');
+  fillUserSel($('#shr-user'), isOwner() ? null : { userId: ME.id, name: ME.name });
+  $('#shr-user-l').hidden = !isOwner();
+  $('#shr-hint').textContent = `აირჩიეთ ${isOwner() ? 'თანამშრომელი, ' : ''}კვირის დღეები და საათები. ცვლები ამ კვირის შესაბამის დღეებზე დაემატება.`;
+  // ფლორისტს გასული დღეები წინასწარ არ ენიშნება
+  const today = tbToday(), pre = n => n >= 1 && n <= 5 && (isOwner() || shShift(SH.week, n - 1) >= today);
+  $('#shr-days').innerHTML = WD_KA.map(([n, tx]) => `<button type="button" class="wd${pre(n) ? ' on' : ''}" data-wd="${n}" aria-pressed="${pre(n)}">${tx}</button>`).join('');
   $('#shr-start').value = ''; $('#shr-end').value = ''; $('#shr-note').value = ''; $('#shr-err').textContent = ''; $('#shr-warn').hidden = true;
   fillPresets($('#shr-presets'), $('#shr-start'), $('#shr-end'));
   $('#dlg-shrep').showModal();

@@ -1,11 +1,12 @@
 import { handler, json, readJson, HttpError } from '../../_lib/db.js';
-import { isDate, dayShift, weekdayOf, dayDiff, parseTime, findOverlaps, requireUser, insertShift, getShift, loadRange, stamp } from '../../_lib/shifts.js';
+import { isDate, dayShift, weekdayOf, dayDiff, parseTime, findOverlaps, requireUser, requireOwnShift, insertShift, getShift, loadRange, stamp } from '../../_lib/shifts.js';
 
 // POST /api/shifts/repeat — ერთი და იმავე ცვლის დამატება რამდენიმე დღეზე (თანამშრომელი, კვირის დღეები, პერიოდი, საათები).
 export const onRequestPost = handler(async ({ request, env, data }) => {
   const b = await readJson(request);
   const userId = Number(b?.userId);
   if (!Number.isInteger(userId) || userId < 1) throw new HttpError(400, 'აირჩიეთ თანამშრომელი.');
+  requireOwnShift(data, userId);
   const days = Array.isArray(b?.weekdays) ? [...new Set(b.weekdays.map(Number))] : [];
   if (!days.length || days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw new HttpError(400, 'აირჩიეთ კვირის დღეები.');
   if (!isDate(b?.from) || !isDate(b?.to) || b.from > b.to) throw new HttpError(400, 'თარიღი არასწორია.');

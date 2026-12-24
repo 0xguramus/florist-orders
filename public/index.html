@@ -21,9 +21,9 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=38">
-<script src="/app.js?v=38" defer></script>
-<script src="/install.js?v=38" defer></script>
+<link rel="stylesheet" href="/style.css?v=39">
+<script src="/app.js?v=39" defer></script>
+<script src="/install.js?v=39" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -316,7 +316,7 @@
       <button type="button" class="icon-btn lg" id="sh-next" aria-label="შემდეგი კვირა"><svg class="ic" style="transform:scaleX(-1)"><use href="#i-chev-l"/></svg></button>
     </div>
     <div class="chips bf" id="sh-who" role="tablist" aria-label="ვისი"></div>
-    <div class="sh-actions" id="sh-actions" hidden>
+    <div class="sh-actions" id="sh-actions">
       <button type="button" class="btn primary sm" id="sh-add"><svg class="ic"><use href="#i-plus"/></svg>ცვლა</button>
       <button type="button" class="btn ghost sm" id="sh-repeat">სწრაფი დამატება</button>
       <button type="button" class="btn ghost sm" id="sh-copy">წინა კვირის კოპირება</button>
@@ -522,9 +522,9 @@
       <h3 id="shf-title">ახალი ცვლა</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
-    <label>თანამშრომელი<select id="shf-user" required></select></label>
+    <label id="shf-user-l">თანამშრომელი<select id="shf-user" required></select></label>
     <label>თარიღი<input id="shf-date" type="date" required></label>
-    <div class="od-sec">მზა ცვლა</div>
+    <div class="od-sec" id="shf-pre-h">მზა ცვლა</div>
     <div class="chips" id="shf-presets" role="tablist" aria-label="მზა ცვლები"></div>
     <div class="grid2">
       <label>დაწყება<input id="shf-start" type="time" required></label>
@@ -548,8 +548,8 @@
       <h3>სწრაფი დამატება</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
-    <p class="hint">აირჩიეთ თანამშრომელი, კვირის დღეები და საათები. ცვლები ამ კვირის შესაბამის დღეებზე დაემატება.</p>
-    <label>თანამშრომელი<select id="shr-user" required></select></label>
+    <p class="hint" id="shr-hint">აირჩიეთ თანამშრომელი, კვირის დღეები და საათები. ცვლები ამ კვირის შესაბამის დღეებზე დაემატება.</p>
+    <label id="shr-user-l">თანამშრომელი<select id="shr-user" required></select></label>
     <div class="od-sec">კვირის დღეები</div>
     <div class="wd-row" id="shr-days"></div>
     <div class="od-sec">მზა ცვლა</div>

@@ -71,7 +71,8 @@ npx wrangler pages dev public --d1 DB=florist-local --binding APP_PASSWORD=test 
 | Manage users (add, edit, deactivate, set password, delete unused) | ✓ | ✗ |
 | List, create and download database backups | ✓ | ✗ |
 | Day overview, activity log, automations, checklist templates and history | ✓ | ✗ |
-| Plan shifts | ✓ | ✗ (can view) |
+| Plan shifts | everyone's | only their own (sees the whole schedule) |
+| Copy a week of shifts, edit shift presets | ✓ | ✗ |
 | Team chat, notifications (own), own password | ✓ | ✓ |
 | Delete a chat message | any | own |
 
@@ -106,11 +107,11 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 
 ## Shifts (phase 5, schema v10)
 - **Tables**: `shift_presets` (editable named time windows, seeded once as „დილის ცვლა“ 09:00–15:00, „საღამოს ცვლა“ 15:00–21:00, „სრული დღე“ 09:00–21:00) and `shifts` (user, shop mono|friends, date in Tbilisi time, start/end `HH:MM` on the same day, optional note). A shift cannot end before or at its start (overnight shifts are not modelled).
-- **Permissions** (server-side, `perm.js`): everybody can `GET` the schedule and the presets; only owner/manager create, edit and delete shifts or presets. Staff who are deactivated cannot be assigned a new shift; an existing shift of a deactivated user can still be edited.
+- **Permissions** (server-side, `perm.js`): everybody can `GET` the schedule and the presets. The owner creates, edits and deletes anyone's shifts, copies weeks and edits presets. A florist creates (also with `repeat`), edits and deletes **only their own** shifts: `requireOwnShift` compares the shift's `user_id` with the signed-in user (not `created_by`, so a shift the owner entered for a florist counts as theirs), and a florist cannot hand a shift to someone else. Staff who are deactivated cannot be assigned a new shift; an existing shift of a deactivated user can still be edited.
 - **Overlap**: two shifts of the same person overlap when their times intersect (a shift ending at 15:00 and one starting at 15:00 do not). The server never blocks an overlap; it returns the conflicting shifts so the UI can warn before and after save. Overlapping chips are highlighted on the grid.
 - **Planning**: `POST /api/shifts/repeat` adds the same shift on chosen weekdays in a date range (exact duplicates are skipped). `POST /api/shifts/copy-week {from,to,preview?}` copies one Monday–Sunday week onto another (dates are normalised to Mondays; exact duplicates skipped). `preview: true` reports counts without writing.
 - **API**: `GET /api/shifts?from=&to=` (max 90 days; also the presets), `POST /api/shifts`, `PUT|DELETE /api/shifts/:id`, `POST /api/shifts/repeat`, `POST /api/shifts/copy-week`, `GET|POST /api/shifts/presets`, `PUT|DELETE /api/shifts/presets/:id`. `/api/bootstrap` includes `{shifts:{date,today}}` for the „დღეს მუშაობენ“ line.
-- **UI**: „მეტი → ცვლების განრიგი“. A weekly grid (days × shops) on wide screens and a day list on the iPhone; prev/next week; filters „ყველა / ჩემი ცვლები“ and by shop. Owner/manager get quick-add, copy previous week, and editable presets. A compact „დღეს მუშაობენ“ line sits at the top of the tasks tab and the board.
+- **UI**: „მეტი → ცვლების განრიგი“. A weekly grid on wide screens and a day list on the iPhone, where every day shows its shifts at once and has its own „+“; prev/next week; filters „ყველა / ჩემი ცვლები“ and by shop. Owner/manager get quick-add, copy previous week, and editable presets. A compact „დღეს მუშაობენ“ line sits at the top of the tasks tab and the board.
 - **Swap / leave requests** („შეცვლის მოთხოვნა“) were skipped: they would need a status workflow (request → approve/reject), a second person for a swap, and notifications, which is a later piece of work rather than a small addition.
 
 ## Daily dashboard (phase 6, no schema change — still v10)
