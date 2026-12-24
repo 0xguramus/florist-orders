@@ -21,10 +21,10 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=47">
-<script src="/app.js?v=47" defer></script>
-<script src="/install.js?v=47" defer></script>
-<script src="/push.js?v=47" defer></script>
+<link rel="stylesheet" href="/style.css?v=48">
+<script src="/app.js?v=48" defer></script>
+<script src="/install.js?v=48" defer></script>
+<script src="/push.js?v=48" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -648,6 +648,20 @@
   </div>
 </dialog>
 
+<!-- ფაილის შენახვა iPhone-ზე (saveFile) -->
+<dialog id="dlg-save" aria-labelledby="sv-t">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h3 id="sv-t" tabindex="-1" autofocus></h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <p class="sv-name" id="sv-name"></p>
+    <progress class="sv-bar" id="sv-bar" max="100" aria-label="ჩატვირთვა"></progress>
+    <p class="sv-msg" id="sv-msg" role="status"></p>
+    <button type="button" class="btn primary full" id="sv-go"></button>
+  </div>
+</dialog>
+
 <!-- ყვავილების სია -->
 <dialog id="dlg-flowers">
   <form method="dialog" class="dlg">
@@ -766,7 +780,7 @@
   <div class="v-top">
     <button type="button" class="v-btn" id="v-close" aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     <span class="v-count" id="v-count"></span>
-    <a class="v-btn" id="v-dl" aria-label="ჩამოტვირთვა" title="ჩამოტვირთვა" download><svg class="ic"><use href="#i-download"/></svg></a>
+    <button type="button" class="v-btn" id="v-dl" aria-label="ჩამოტვირთვა" title="ჩამოტვირთვა"><svg class="ic"><use href="#i-download"/></svg></button>
     <button type="button" class="v-btn danger" id="v-del" aria-label="წაშლა" title="წაშლა"><svg class="ic"><use href="#i-trash"/></svg></button>
   </div>
   <div class="v-stage" id="v-stage"></div>

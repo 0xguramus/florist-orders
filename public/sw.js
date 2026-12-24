@@ -3,7 +3,7 @@
 // ახალი ვერსია: CACHE-ის ნომერი = ?v=N (ტესტი ამოწმებს). install ჯერ ახალ ჩარჩოს და მის ფაილებს ბოლომდე იწერს, მერე ცვლის ძველს;
 // გახსნილ გვერდს install.js გადატვირთავს, როცა ეს არაფერს აფუჭებს. გასვლისას ჩარჩოც იშლება (app.js, clearCache).
 // გამონაკლისი ფოტოებია (იხ. PHOTOS). საცავის ორიგინალები, ვიდეოები და Range მოთხოვნები არასოდეს იქეშება.
-const CACHE = 'ft-static-v47';
+const CACHE = 'ft-static-v48';
 async function saveShell() {
   const c = await caches.open(CACHE), res = await fetch('/', { cache: 'no-store', credentials: 'same-origin' });
   if (!res.ok || res.redirected || !/text\/html/.test(res.headers.get('content-type') || '')) return;   // გასულია: შესვლის გვერდს ჩარჩოდ არ ვინახავთ

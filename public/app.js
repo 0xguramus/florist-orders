@@ -1332,6 +1332,89 @@ function renderSummary() {
 
 
 /* ---------- CSV ---------- */
+/* ---------- ფაილის შენახვა (საცავის ფოტო/ვიდეო, CSV, სარეზერვო ასლი) ----------
+   კომპიუტერსა და Android-ზე ჩვეულებრივი ჩამოტვირთვაა. iPhone-ზე ეკრანიდან გახსნილ აპს ჩამოტვირთვის ბმული ფაილის გვერდზე გადაჰყავს,
+   საიდანაც უკან ვეღარ ბრუნდები, ამიტომ იქ ტელეფონის გაზიარების ფანჯარას ვხსნით (Save Image, Save to Files). ის მხოლოდ ახალი დაჭერის მერე
+   იხსნება: თუ ფაილმა დიდხანს იტვირთა და დაჭერას ვადა გაუვიდა, ფანჯარაში „შენახვა“ ჩნდება და კიდევ ერთხელ დაჭერას ელოდება. */
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const inApp = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const SHARE_MAX = 200e6;   // გაზიარებისას ფაილი მთლიანად მეხსიერებაშია; ამაზე დიდს iPhone შეიძლება ვერ გაუძლოს
+const SV = { n: 0, f: null, file: null, ac: null, state: '' };
+const svKind = t => t.startsWith('image/') ? ['ფოტო', 'Save Image: ფოტო გალერეაში შეინახება'] : t.startsWith('video/') ? ['ვიდეო', 'Save Video: ვიდეო გალერეაში შეინახება'] : ['ფაილი', 'Save to Files: ფაილი ტელეფონში შეინახება'];
+// სახელს გაფართოება სჭირდება: iPhone მისით ხვდება, რომ ფოტოა
+const extName = (name, type) => /\.[a-z0-9]{2,5}$/i.test(name) ? name : name + '.' + (Object.entries(EXT_TYPES).find(([, t]) => t === type)?.[0] || 'bin');
+// f: { name, type, size?, url (საიდან იკითხება), dl (ჩვეულებრივი ჩამოტვირთვის მისამართი) } ან { name, type, blob }
+function saveFile(f) {
+  let can = false;
+  if (isIOS()) try { can = (f.size || 0) <= SHARE_MAX && navigator.canShare({ files: [new File(['x'], extName(f.name, f.type), { type: f.type })] }); } catch { /* ძველი iOS */ }
+  if (can) return shareFile(f);
+  if (isIOS() && inApp()) { SV.n++; SV.f = f; svShow('no'); return; }
+  const a = document.createElement('a'), tmp = f.blob && URL.createObjectURL(f.blob);
+  a.href = tmp || f.dl; a.download = f.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  if (tmp) setTimeout(() => URL.revokeObjectURL(tmp), 1000);
+}
+function svShow(state, msg) {
+  const { f } = SV, [what, how] = svKind(f.type), go = $('#sv-go'), bar = $('#sv-bar'), d = $('#dlg-save');
+  SV.state = state;
+  $('#sv-t').textContent = { load: `${what} იტვირთება…`, ready: `${what} მზადაა`, bad: 'შენახვა ვერ მოხერხდა', no: 'აპიდან ვერ შეინახება' }[state];
+  $('#sv-name').textContent = f.name;
+  bar.hidden = state !== 'load'; if (state === 'load') bar.removeAttribute('value');
+  $('#sv-msg').textContent = msg ?? { load: '', ready: `შეეხეთ „შენახვას“ და აირჩიეთ ${how}.`, bad: '', no: `${(f.size || 0) > SHARE_MAX ? `ფაილი დიდია (${fmtSize(f.size)}).` : 'ტელეფონს ძველი iOS აქვს.'} გახსენით ${location.host} Safari-ში და იქიდან ჩამოტვირთეთ.` }[state];
+  go.hidden = state === 'load' || state === 'no'; go.textContent = state === 'bad' ? 'თავიდან ცდა' : 'შენახვა';
+  if (!d.open) d.showModal();
+}
+async function shareFile(f) {
+  SV.ac?.abort();
+  const n = ++SV.n, live = () => SV.n === n; Object.assign(SV, { f, file: null, ac: new AbortController() });
+  const ac = SV.ac, slow = f.blob ? 0 : setTimeout(() => live() && svShow('load'), 250);   // უკვე ჩატვირთული ფოტო მაშინვე მზადაა: ზედმეტი ფანჯარა არ აციმციმდება
+  try {
+    const blob = f.blob || await readFile(f, ac, (got, all) => {
+      if (!live() || SV.state !== 'load' || !$('#dlg-save').open) return;
+      $('#sv-bar').value = Math.min(100, got / all * 100); $('#sv-msg').textContent = `${fmtSize(got)} / ${fmtSize(all)}`;
+    });
+    if (!live()) return;
+    SV.file = new File([blob], extName(f.name, f.type), { type: f.type });
+  } catch (e) {
+    if (live() && !(e instanceof ApiError && e.status === 401)) svShow('bad', e instanceof ApiError ? e.message : 'ინტერნეტთან კავშირი გაწყდა. შეამოწმეთ ინტერნეტი და სცადეთ თავიდან.');
+    return;
+  } finally { clearTimeout(slow); }
+  if (navigator.userActivation?.isActive === false) return svShow('ready');
+  if ($('#dlg-save').open) svShow('ready');
+  svShare(false);
+}
+// tapped: ახლახან დააჭირეს „შენახვას“, ანუ უარი უკვე ნამდვილი შეცდომაა და არა ვადაგასული დაჭერა
+async function svShare(tapped) {
+  const n = SV.n, d = $('#dlg-save');
+  try { await navigator.share({ files: [SV.file] }); }
+  catch (e) {
+    if (SV.n !== n) return;
+    if (e.name === 'NotAllowedError' && !tapped) return svShow('ready');
+    if (e.name !== 'AbortError') return svShow('bad', 'ტელეფონმა შენახვის ფანჯარა ვერ გახსნა. სცადეთ თავიდან, ან აპი დახურეთ და ხელახლა გახსენით.');   // AbortError: უბრალოდ დახურეს
+  }
+  if (SV.n !== n) return;
+  if (d.open) d.close(); else svDrop();
+}
+function svDrop() { SV.n++; SV.ac?.abort(); Object.assign(SV, { f: null, file: null, ac: null, state: '' }); }
+$('#dlg-save').addEventListener('close', svDrop);
+$('#sv-go').onclick = () => { if (SV.state === 'ready') svShare(true); else if (SV.state === 'bad') shareFile(SV.f); };
+// მთლიანი ფაილი: 30 წამით გაჩერებული ჩამოტვირთვა წყდება; ნაკლული ფაილი არასოდეს ინახება. ჯერ ბრაუზერის მეხსიერება იკითხება (გახსნილი ფოტო უკვე იქაა)
+async function readFile(f, ac, prog) {
+  for (const cache of ['default', 'reload']) {
+    let t; const tick = () => { clearTimeout(t); t = setTimeout(() => ac.abort(), 30000); };
+    try {
+      tick();
+      const r = await fetch(f.url, { credentials: 'same-origin', cache, signal: ac.signal });
+      if (r.status === 401) { clearCache().then(() => { location.href = '/login'; }); throw new ApiError('სესია ამოიწურა. შედით თავიდან.', 401); }
+      if (!r.ok) throw new ApiError((await r.json().catch(() => null))?.error || `შეცდომა (${r.status}). სცადეთ თავიდან.`, r.status);
+      const all = f.size || Number(r.headers.get('content-length')) || 0, rd = r.body.getReader(), parts = []; let got = 0;
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; tick(); if (all) prog(got, all); }
+      if (got && (!all || got === all)) return new Blob(parts, { type: f.type });
+    } finally { clearTimeout(t); }
+  }
+  throw new Error('short');
+}
+
 $('#btn-csv').onclick = () => {
   const list = visibleOrders();
   if (!list.length) { toast(db.orders.length ? 'არჩეულ პერიოდში ჩამოსატვირთი გაყიდვა არ არის.' : 'ჩამოსატვირთი გაყიდვა ჯერ არ არის.'); return; }
@@ -1346,12 +1429,7 @@ $('#btn-csv').onclick = () => {
       ...(idx === 0 ? [paidKa(o.paid), o.customerName, o.customerPhone, o.recipientName, o.recipientPhone, o.address, o.cbn || ''] : ['', '', '', '', '', '', '']),
     ].map(cell).join(',')));
   });
-  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `gayidvebi-${ordersRange.slug()}.csv`;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  saveFile({ name: `gayidvebi-${ordersRange.slug()}.csv`, type: 'text/csv', blob: new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }) });
 };
 
 /* ---------- საცავი (ფოტო/ვიდეო; ფაილები Cloudflare R2-ში ინახება) ---------- */
@@ -1609,7 +1687,6 @@ function vRender(fresh = true, dir = 0) {
   const d = new Date(it.at);
   $('#v-meta').textContent = [it.name, `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`, fmtSize(it.size), it.w && it.h ? `${it.w}×${it.h}` : '', it.cbn ? `დაამატა: ${it.cbn}` : ''].filter(Boolean).join(' · ');
   $('#v-del').hidden = !can.del(it);
-  const dl = $('#v-dl'); dl.href = fileUrl(it, true); dl.setAttribute('download', it.name);
   $('#v-prev').hidden = V.idx <= 0;
   $('#v-next').hidden = V.idx >= MEDIA.items.length - 1 && MEDIA.next == null;
   if (!fresh) return;
@@ -1654,7 +1731,7 @@ $('#v-close').onclick = vClose;
 $('#v-prev').onclick = () => vGo(-1);
 $('#v-next').onclick = () => vGo(1);
 document.addEventListener('keydown', e => {
-  if (!V.open) return;
+  if (!V.open || $('#dlg-save').open) return;
   if (e.key === 'Escape') vClose();
   else if (e.target.tagName !== 'INPUT' && e.key === 'ArrowLeft') vGo(-1);
   else if (e.target.tagName !== 'INPUT' && e.key === 'ArrowRight') vGo(1);
@@ -1685,6 +1762,8 @@ function flushNote() {
 }
 vNote.addEventListener('change', flushNote);
 vNote.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); vNote.blur(); } });
+
+$('#v-dl').onclick = () => { const it = vItem(); if (it) saveFile({ name: it.name, type: it.mime, size: it.size, url: fileUrl(it), dl: fileUrl(it, true) }); };
 
 // წაშლა
 $('#v-del').onclick = async () => {
@@ -1815,11 +1894,13 @@ function renderBackups() {
   box.innerHTML = `<article class="card bk">${head}
     ${items.length ? `<ul class="bk-list">${items.slice(0, 8).map(i => `<li>
       <span class="bk-n">${esc(BK_KIND[i.kind] || i.kind)}<small>${esc(fmtWhen(i.at))} · ${esc(fmtSize(i.size))}</small></span>
-      <a class="btn ghost sm" href="/api/backups/file?key=${encodeURIComponent(i.key)}" download><svg class="ic"><use href="#i-download"/></svg>ჩამოტვირთვა</a></li>`).join('')}</ul>
+      <button type="button" class="btn ghost sm" data-bk="${esc(i.key)}"><svg class="ic"><use href="#i-download"/></svg>ჩამოტვირთვა</button></li>`).join('')}</ul>
       ${items.length > 8 ? `<p class="bk-more">კიდევ ${items.length - 8} ძველი ასლი ინახება.</p>` : ''}` : ''}
     <div class="card-a"><button class="btn ghost sm" id="btn-backup-now">ასლის ახლავე შექმნა</button></div></article>`;
 }
 $('#backup-box').addEventListener('click', async e => {
+  const i = BK.data?.items.find(x => x.key === e.target.closest('[data-bk]')?.dataset.bk);
+  if (i) { const url = `/api/backups/file?key=${encodeURIComponent(i.key)}`; saveFile({ name: 'flowtracker-' + i.key.split('/').slice(1).join('-'), type: 'application/gzip', size: i.size, url, dl: url }); return; }
   const btn = e.target.closest('#btn-backup-now');
   if (!btn || btn.disabled) return;
   btn.disabled = true; btn.textContent = 'იქმნება…';
