@@ -31,7 +31,7 @@ export const onRequestDelete = handler(async ({ params, env, data }) => {
   const row = await getMessageRow(db, id);
   if (row.deleted_at) return json({ ok: true });
   await openChannel(db, user, row.channel);
-  if (row.user_id !== user.id && !isMgr(user)) throw forbidden('სხვის შეტყობინებას მხოლოდ მფლობელი წაშლის.');
+  if (row.user_id !== user.id && !isMgr(user)) throw forbidden('სხვის შეტყობინებას მხოლოდ Boss წაშლის.');
   await dropMessagePhotos(env, db, 'm.id = ?', [id]);
   await db.batch([
     db.prepare(`UPDATE chat_messages SET body = '', deleted_at = datetime('now') WHERE id = ?`).bind(id),

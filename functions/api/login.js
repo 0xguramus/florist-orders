@@ -53,7 +53,7 @@ export async function onRequestPost({ request, env }) {
     ]);
     return reply(false, 401, BAD);
   }
-  if (!user.active) return reply(false, 403, 'ეს ანგარიში გათიშულია. მიმართეთ მფლობელს.');
+  if (!user.active) return reply(false, 403, 'ეს ანგარიში გათიშულია. მიმართეთ Boss-ს.');
 
   if (ipFails || userFails) await db.batch([db.prepare('DELETE FROM login_failures WHERE ip = ?').bind(ip), db.prepare('DELETE FROM login_failures WHERE ip = ?').bind(ukey)]);
   return reply(true, 200, null, { 'Set-Cookie': sessionCookie(await makeToken(env.SESSION_SECRET, user.id, user.session_ver)) }, publicUser(user));

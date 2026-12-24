@@ -17,7 +17,7 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
   let assigneeId = x.assigneeId;
   if (assigneeId === undefined) assigneeId = isMgr(user) ? null : user.id;
   const asg = await resolveTaskAssignee(db, assigneeId, null);
-  if (!isMgr(user) && asg?.id !== user.id && asg?.role !== 'owner') throw forbidden('დავალება შეგიძლიათ მისცეთ საკუთარ თავს ან მფლობელს. სხვას მფლობელი მიაბამს.');
+  if (!isMgr(user) && asg?.id !== user.id && asg?.role !== 'owner') throw forbidden('დავალება შეგიძლიათ მისცეთ საკუთარ თავს ან Boss-ს. სხვას Boss მიაბამს.');
   await checkOrderLink(db, x.orderId ?? null, null);
   const row = await db.prepare(`INSERT INTO tasks (title, description, assignee_id, due_at, priority, status, photo_required, order_id, created_by) VALUES (?, ?, ?, ?, ?, 'todo', ?, ?, ?) RETURNING id`)
     .bind(title, x.description ?? '', asg?.id ?? null, x.dueAt ?? null, x.priority ?? 'normal', x.photoRequired ?? 0, x.orderId ?? null, user.id).first();
