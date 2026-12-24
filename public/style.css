@@ -781,6 +781,15 @@ body.offline .ch-net{display:block}
 .only-ph .msg-menu{padding:10px 0 34px}
 .msg.flash .bub{animation:chFlash 1.8s ease-out}
 @keyframes chFlash{0%,45%{box-shadow:0 0 0 3px var(--ac)}100%{box-shadow:0 0 0 3px transparent}}
+/* გულები: ბუშტის ქვედა კიდეზე, სახელებით */
+.msg.loved{margin-bottom:19px}
+.hrt{position:absolute;z-index:1;bottom:-19px;left:10px;display:flex;align-items:center;gap:5px;max-width:70vw;padding:2px 9px 2px 7px;border-radius:999px;background:var(--card);color:var(--mu);box-shadow:0 0 0 2px var(--bg),var(--sh);font-size:12.5px;line-height:18px;white-space:nowrap}
+.msg.mine .hrt{left:auto;right:10px}
+.hrt i{font-style:normal;font-size:12px}
+.hrt.pop i{animation:hrtPop .35s cubic-bezier(.2,1.6,.4,1)}
+@keyframes hrtPop{from{transform:scale(.2)}60%{transform:scale(1.5)}to{transform:none}}
+.msg.acts .bub{-webkit-touch-callout:none;transition:opacity .12s}
+.msg.acts .bub:active{opacity:.78}
 .ch-seen{align-self:flex-end;max-width:86%;padding:2px 4px 3px;color:var(--mu);font-size:12.5px;line-height:1.3;text-align:right}
 /* გასაგზავნი */
 .msg.out .bub{opacity:.72}

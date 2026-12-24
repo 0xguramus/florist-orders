@@ -10,7 +10,7 @@ const SINCE_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 // GET /api/chat/messages?ch=&before=&after=&since=
 //   before — ძველი შეტყობინებები (ზემოთ გადახვევისას); after — ახალი (ყოველ რამდენიმე წამში);
 //   since (სერვერის დრო, წინა პასუხის now) — after-თან ერთად აბრუნებს ამ დროის შემდეგ შეცვლილ/წაშლილ ძველ შეტყობინებებსაც
-//   და მათაც, რომლებსაც ფოტო ამ დროის შემდეგ დაემატა (ფოტო ტექსტის მერე იტვირთება)
+//   და მათაც, რომლებსაც ფოტო ამ დროის შემდეგ დაემატა (ფოტო ტექსტის მერე იტვირთება) ან გული შეეცვალა
 export const onRequestGet = handler(async ({ request, env, data }) => {
   const q = new URL(request.url).searchParams, db = env.DB;
   const info = await openChannel(db, data.user, q.get('ch'));
@@ -21,7 +21,7 @@ export const onRequestGet = handler(async ({ request, env, data }) => {
   if (after != null) {
     ({ results: rows } = await db.prepare(`SELECT ${COLS} FROM ${FROM} WHERE m.channel = ? AND m.id > ? ORDER BY m.id LIMIT 200`).bind(info.ch, after).all());
     if (since) {
-      const { results: changed } = await db.prepare(`SELECT ${COLS} FROM ${FROM} WHERE m.channel = ? AND m.id <= ? AND (m.edited_at >= ? OR m.deleted_at >= ? OR m.id IN (SELECT cm.message_id FROM chat_media cm JOIN media md ON md.id = cm.media_id WHERE md.created_at >= ?)) LIMIT 200`).bind(info.ch, after, since, since, since).all();
+      const { results: changed } = await db.prepare(`SELECT ${COLS} FROM ${FROM} WHERE m.channel = ? AND m.id <= ? AND (m.edited_at >= ? OR m.deleted_at >= ? OR m.id IN (SELECT cm.message_id FROM chat_media cm JOIN media md ON md.id = cm.media_id WHERE md.created_at >= ?) OR m.id IN (SELECT message_id FROM chat_hearts WHERE changed_at >= ?)) LIMIT 200`).bind(info.ch, after, since, since, since, since).all();
       rows = [...changed, ...rows];
     }
   } else {

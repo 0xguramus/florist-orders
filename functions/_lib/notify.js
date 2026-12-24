@@ -106,8 +106,12 @@ export function chatEvent(ctx, info, msgId, mentionIds, body) {
   return broadcast(ctx, { kind: 'chat', title: `ჩატი: ${where}`, body: body || '📷 ფოტო', link: chatLink(info.ch, msgId),
     personal: personal(...mentionIds.map(id => [id, { kind: 'mention', title: `მოგიხსენიეს: ${where}` }])) });
 }
+// გული: მხოლოდ შეტყობინების ავტორს. ტექსტი ბრჭყალებშია, რადგან ტელეფონზე წინ გულის დამდების სახელი ეწერება
+export const heartEvent = (ctx, info, row) => broadcast(ctx, { kind: 'heart', title: '❤️ თქვენს შეტყობინებას', body: row.body ? `„${snippet(row.body, 120)}“` : '📷 ფოტო', link: chatLink(info.ch, row.id), audience: u => u.id === row.user_id });
+// მოხსნილი გულის ჯერ წაუკითხავი ამბავი ზარიდანაც ქრება
+export const heartOffStmt = (db, ch, msgId, actorId) => db.prepare(`DELETE FROM notifications WHERE link = ? AND kind = 'heart' AND actor_id = ? AND read_at IS NULL`).bind(chatLink(ch, msgId), actorId);
 // ტექსტის განახლება შეტყობინების რედაქტირებისას / წაშლა შეტყობინების წაშლისას / წაკითხულად მონიშვნა საუბრის გახსნისას
-export const chatUpdateStmt = (db, ch, msgId, body) => db.prepare(`UPDATE notifications SET body = ? WHERE link = ?`).bind(snippet(body || '📷 ფოტო'), chatLink(ch, msgId));
+export const chatUpdateStmt = (db, ch, msgId, body) => db.prepare(`UPDATE notifications SET body = ? WHERE link = ? AND kind != 'heart'`).bind(snippet(body || '📷 ფოტო'), chatLink(ch, msgId));
 export const chatDeleteStmt = (db, ch, msgId) => db.prepare(`DELETE FROM notifications WHERE link = ?`).bind(chatLink(ch, msgId));
 export const chatReadStmt = (db, userId, ch, lastId) => db.prepare(`UPDATE notifications SET read_at = datetime('now') WHERE user_id = ?1 AND read_at IS NULL AND substr(link, 1, ?2) = ?3 AND CAST(substr(link, ?2 + 1) AS INTEGER) <= ?4`)
   .bind(userId, `chat:${ch}@`.length, `chat:${ch}@`, lastId);
