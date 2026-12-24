@@ -152,3 +152,23 @@ test('a photo uploaded after the message was already polled still reaches the ot
   const later = await get(`&after=${m.id}&since=${encodeURIComponent((await get('')).now)}`);
   assert.deepEqual(later.messages, []);   // ერთხელ მოსული აღარ მეორდება
 });
+
+test('"seen": everyone gets the others\' read position, never beyond the last message, nothing for people switched off', async () => {
+  const { t, owner, nino, ana } = await setup();
+  const m1 = (await send(t, owner, 'all', 'ერთი')).body.message, m2 = (await send(t, owner, 'all', 'ორი')).body.message;
+  const seen = async (who, ch = 'all') => (await t.call(who, 'GET', `/api/chat/messages?ch=${ch}`)).body.seen;
+  const read = (who, lastId, ch = 'all') => t.call(who, 'POST', '/api/chat/read', { body: { ch, lastId } });
+  assert.deepEqual(await seen(owner), []);
+  await seen(nino); assert.deepEqual(await seen(owner), []);   // ჩამოტვირთვა ნახვად არ ითვლება
+  await read(nino, m1.id); assert.deepEqual(await seen(owner), [{ id: nino.id, lastId: m1.id }]);
+  await read(ana, 999999); assert.deepEqual((await seen(owner)).find(s => s.id === ana.id), { id: ana.id, lastId: m2.id });
+  assert.ok((await seen(nino)).some(s => s.id === owner.id));   // ფლორისტიც ხედავს, ნახა თუ არა Boss-მა
+  assert.ok(!(await seen(nino)).some(s => s.id === nino.id));
+  const m3 = (await send(t, owner, 'all', 'სამი')).body.message;
+  assert.ok((await seen(owner)).every(s => s.lastId < m3.id));
+  const id = await order(t), o = (await send(t, nino, `order:${id}`, 'ლენტი?')).body.message;   // საუბრები ერთმანეთში არ ირევა
+  assert.deepEqual(await seen(nino, `order:${id}`), []);
+  await read(owner, o.id, `order:${id}`); assert.deepEqual(await seen(nino, `order:${id}`), [{ id: owner.id, lastId: o.id }]);
+  await t.db.prepare('UPDATE users SET active = 0 WHERE id = ?').bind(ana.id).run();
+  assert.ok(!(await seen(owner)).some(s => s.id === ana.id));
+});

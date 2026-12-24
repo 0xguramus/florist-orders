@@ -2570,7 +2570,7 @@ let booted = false;
 // newFrom — პირველი წაუკითხავი გახსნისას (ხაზი „ახალი“); stick — სია ბოლოშია და ბოლოში რჩება; below — რამდენი მოვიდა, სანამ ზემოთ ვკითხულობდით;
 // out — გასაგზავნი: queued → sending → (გაიგზავნა) | wait (ინტერნეტს ელოდება) | failed (სერვერმა უარი თქვა). drafts — დაუსრულებელი ტექსტი თითო საუბარზე.
 const CHAT = { list: null, listAt: 0, listErr: '', cur: null, msgs: [], more: false, readId: 0, order: null, now: null, loaded: false, err: '', busy: false /* რომელ საუბარს ველოდებით */, pend: [], editId: null, menu: null,
-  newFrom: null, goto: null, opening: false, stick: true, below: 0, cache: new Map(), drafts: new Map(), out: [], sending: false, keys: new Map(), local: new Map(), me: null };
+  newFrom: null, goto: null, opening: false, stick: true, below: 0, cache: new Map(), drafts: new Map(), out: [], sending: false, seen: [], keys: new Map(), local: new Map(), me: null };
 const CH_NAMES = { all: 'მთელი გუნდი' };
 const CH_SUB = { all: 'ყველა თანამშრომელი' };
 const isOrderCh = ch => /^order:\d+$/.test(ch || '');
@@ -2645,7 +2645,7 @@ $('#chat-list').addEventListener('click', e => { if (e.target.closest('[data-chr
 function chLeave() {
   if (!CHAT.cur) return;
   chStash();
-  if (CHAT.loaded) CHAT.cache.set(CHAT.cur, { msgs: CHAT.msgs, more: CHAT.more, readId: CHAT.readId, order: CHAT.order, now: CHAT.now });
+  if (CHAT.loaded) CHAT.cache.set(CHAT.cur, { msgs: CHAT.msgs, more: CHAT.more, readId: CHAT.readId, order: CHAT.order, seen: CHAT.seen, now: CHAT.now });
   Object.assign(CHAT, { cur: null, menu: null, editId: null, newFrom: null, goto: null, opening: false, below: 0, stick: true, err: '' });
 }
 // msgId — შეტყობინება, რომლიდანაც გაიხსნა (ზარი ან ტელეფონის შეტყობინება)
@@ -2653,7 +2653,7 @@ function openChat(ch, msgId = null) {
   if (CHAT.cur !== ch) {
     chLeave();
     const c = CHAT.cache.get(ch);
-    Object.assign(CHAT, { cur: ch, msgs: [], more: false, readId: 0, order: null, now: null, loaded: false }, c && { ...c, loaded: true });
+    Object.assign(CHAT, { cur: ch, msgs: [], more: false, readId: 0, order: null, seen: [], now: null, loaded: false }, c && { ...c, loaded: true });
     chLoadDraft();
   }
   CHAT.goto = msgId; CHAT.opening = true; CHAT.stick = true;
@@ -2678,12 +2678,13 @@ function chDownBtn() {
   $('b', b).textContent = CHAT.below ? String(CHAT.below) : ''; b.setAttribute('aria-label', CHAT.below ? `ბოლოში გადასვლა, ${CHAT.below} ახალი` : 'ბოლოში გადასვლა');
 }
 // stick მხოლოდ თითით გადახვევისას იცვლება. თუ სიის ან ჩარჩოს ზომა შეიცვალა, ბრაუზერმა თვითონ დაძრა სია და ვბრუნდებით იქ, სადაც ვიყავით
-let chGeo = '';
+let chGeo = '', chReadT;
 const chGeoNow = () => `${chBox.scrollHeight}/${chBox.clientHeight}`;
 const chKeep = () => { chGeo = chGeoNow(); if (CHAT.cur && CHAT.stick) chBox.scrollTop = chBox.scrollHeight; };
 chBox.addEventListener('scroll', () => {
   if (chGeo !== chGeoNow()) { chKeep(); return; }
   CHAT.stick = chBox.scrollHeight - chBox.scrollTop - chBox.clientHeight < 80; if (CHAT.stick) CHAT.below = 0; chDownBtn();
+  clearTimeout(chReadT); chReadT = setTimeout(markChatRead, 200);
 }, { passive: true });
 $('#ch-down').onclick = toBottom;
 // კლავიატურა გაიხსნა ან საწერი ველი გაიზარდა: თუ ბოლოში ვიყავით, ბოლო შეტყობინება ისევ ჩანს
@@ -2696,7 +2697,7 @@ async function loadThread(quiet = false) {
   try {
     const r = await api(`chat/messages?ch=${encodeURIComponent(ch)}`);
     if (CHAT.cur !== ch) return;
-    Object.assign(CHAT, { msgs: r.messages, more: r.more, readId: r.readId, order: r.order, now: r.now, loaded: true });
+    Object.assign(CHAT, { msgs: r.messages, more: r.more, readId: r.readId, order: r.order, seen: r.seen || [], now: r.now, loaded: true });
     await chSettle(ch);
   } catch (e) {
     if (CHAT.cur !== ch) return;
@@ -2708,10 +2709,9 @@ async function loadOlder() {
   const ch = CHAT.cur; if (!ch || !CHAT.msgs.length) return;
   const r = await api(`chat/messages?ch=${encodeURIComponent(ch)}&before=${CHAT.msgs[0].id}`);
   if (CHAT.cur !== ch) return;
-  const h = chBox.scrollHeight, y = chBox.scrollTop;
   const have = new Set(CHAT.msgs.map(m => m.id));
   CHAT.msgs = [...r.messages.filter(m => !have.has(m.id)), ...CHAT.msgs]; CHAT.more = r.more;
-  renderThread(); chBox.scrollTop = y + chBox.scrollHeight - h;
+  CHAT.stick = false; renderThread();
 }
 // გახსნა: შეტყობინებიდან მოსული — იმ ადგილზე; წაუკითხავებით — პირველ წაუკითხავთან; სხვა შემთხვევაში — ბოლოში
 async function chSettle(ch) {
@@ -2721,13 +2721,14 @@ async function chSettle(ch) {
   const go = CHAT.goto; CHAT.goto = null;
   try { for (let i = 0; go && i < 6 && CHAT.more && CHAT.msgs[0]?.id > go; i++) await loadOlder(); } catch { /* რაც ჩატვირთულია, იმას ვაჩვენებთ */ }
   if (CHAT.cur !== ch) return;
-  if (!go && !CHAT.stick) { renderThread(); markChatRead(); return; }   // ამასობაში ზემოთ ასრიალდა: ადგილს ვუტოვებთ
-  renderThread(); toBottom(); markChatRead();
+  if (!go && !CHAT.stick) { renderThread(); return; }   // ამასობაში ზემოთ ასრიალდა: ადგილს ვუტოვებთ
+  renderThread(); toBottom();
   const row = go && $(`[data-mid="${go}"]`, chBox), line = $('.ch-new', chBox);
   const top = el => chBox.scrollTop + el.getBoundingClientRect().top - chBox.getBoundingClientRect().top;
   if (row && !(first && go >= first.id)) { chBox.scrollTop = top(row) - chBox.clientHeight / 3; row.classList.add('flash'); }
   else if (line) chBox.scrollTop = Math.min(chBox.scrollTop, top(line) - 10);
   CHAT.stick = chBox.scrollHeight - chBox.scrollTop - chBox.clientHeight < 80; chDownBtn();
+  markChatRead();
 }
 async function pollThread() {
   const ch = CHAT.cur;
@@ -2742,8 +2743,9 @@ async function pollThread() {
     let added = 0;
     for (const m of r.messages) { const i = CHAT.msgs.findIndex(x => x.id === m.id); if (i >= 0) CHAT.msgs[i] = m; else { CHAT.msgs.push(m); if (m.byId !== ME.id) added++; } }
     CHAT.msgs.sort((a, b) => a.id - b.id);
+    const seenNew = JSON.stringify(r.seen || []) !== JSON.stringify(CHAT.seen); CHAT.seen = r.seen || [];
     if (CHAT.opening) return await chSettle(ch);
-    if (!r.messages.length) return;
+    if (!r.messages.length && !seenNew) return markChatRead();
     const stick = CHAT.stick;
     renderThread();
     if (stick) toBottom(); else { CHAT.below += added; chDownBtn(); }
@@ -2753,14 +2755,16 @@ async function pollThread() {
   } finally { if (CHAT.busy === ch) CHAT.busy = false; }
 }
 function markChatRead() {
-  const ch = CHAT.cur; if (!ch || document.visibilityState !== 'visible' || document.body.dataset.view !== 'chat') return;
-  const last = CHAT.msgs.reduce((m, x) => Math.max(m, x.id), 0);
+  const ch = CHAT.cur; if (!ch || !CHAT.loaded || document.visibilityState !== 'visible' || document.body.dataset.view !== 'chat' || $('dialog[open]')) return;
+  // „ნახა“ სხვებსაც უჩანთ: წაკითხულია მხოლოდ ის, რაც ეკრანზე მართლა გამოჩნდა
+  const end = chBox.getBoundingClientRect().bottom, row = $$('[data-mid]', chBox).reverse().find(e => { const b = e.getBoundingClientRect(); return b.top + Math.min(20, b.height) <= end; });
+  const last = row ? Number(row.dataset.mid) : 0;
   if (last <= CHAT.readId) return;
   CHAT.readId = last;
   api('chat/read', { method: 'POST', body: { ch, lastId: last } }).then(() => { if (NT.unread) loadNotifs(); }).catch(() => {});   // ზარშიც წაკითხულია
   const L = CHAT.list; if (!L) return;
-  const row = L.channels.find(c => c.ch === ch) || L.threads.find(t => t.ch === ch);
-  if (row) { row.unread = 0; row.mentions = 0; }
+  const item = L.channels.find(c => c.ch === ch) || L.threads.find(t => t.ch === ch);
+  if (item) { const left = CHAT.msgs.filter(m => m.id > last && m.byId !== ME.id && !m.deleted); item.unread = left.length; item.mentions = left.filter(m => m.mentions.includes(ME.id)).length; }
   L.unread = [...L.channels, ...L.threads].reduce((s, c) => s + c.unread, 0);
   L.mentions = [...L.channels, ...L.threads].reduce((s, c) => s + c.mentions, 0);
   updateChatBadge();
@@ -2797,6 +2801,15 @@ function chOutRow(x) {
       ${bad ? '<div class="msg-menu"><button type="button" class="btn ghost sm" data-outgo>თავიდან</button><button type="button" class="btn danger sm" data-outx>წაშლა</button></div>' : ''}
     </div></div>`;
 }
+// „ნახა“: თითო ადამიანი ერთხელ ჩანს, ჩემი ბოლო შეტყობინების ქვეშ, რომელიც მან ნახა. აბრუნებს: შეტყობინების id → სახელები
+function chSeen(list) {
+  const by = new Map(), mine = list.filter(m => m.byId === ME.id && !m.deleted).reverse();
+  for (const s of CHAT.seen) {
+    const m = mine.find(x => x.id <= s.lastId), name = db.team.find(u => u.id === s.id)?.name;
+    if (m && name) by.set(m.id, [...(by.get(m.id) || []), name]);
+  }
+  return by;
+}
 // მხოლოდ შეცვლილი მწკრივები იხატება თავიდან: ფოტოები არ ციმციმებს და მონიშნული ტექსტი არ იკარგება
 function chPaint(rows) {
   const old = new Map([...chBox.children].map(e => [e._k, e])), tpl = document.createElement('template');
@@ -2823,14 +2836,20 @@ function renderThread() {
   for (const x of out) if (x.state === 'sending' && !x.msgId) { const m = CHAT.msgs.find(y => y.byId === ME.id && y.id > (x.after ?? Infinity) && y.body === x.body && !CHAT.keys.has(y.id)); if (m) hide.add(m.id); }
   const list = CHAT.msgs.filter(m => !hide.has(m.id));
   const near = (a, b) => a && b && a.byId === b.byId && !a.deleted && new Date(a.at).toDateString() === new Date(b.at).toDateString() && new Date(b.at) - new Date(a.at) < 5 * 60000 && b.id !== CHAT.newFrom;
+  const seen = chSeen(list);
   list.forEach((m, i) => {
     const d = new Date(m.at), prev = list[i - 1];
     if (!prev || new Date(prev.at).toDateString() !== d.toDateString()) rows.push([`d${d.toDateString()}`, `<div class="ch-day"><span>${chDay(d)}</span></div>`]);
     if (m.id === CHAT.newFrom) rows.push(['new', '<div class="ch-new"><span>ახალი შეტყობინებები</span></div>']);
     rows.push([CHAT.keys.get(m.id) || `m${m.id}`, chMsgRow(m, { cont: near(prev, m), last: !near(m, list[i + 1]) })]);
+    const who = seen.get(m.id); if (who) rows.push([`s${m.id}`, `<div class="ch-seen">${who.length > 1 ? 'ნახეს' : 'ნახა'}: ${esc(who.join(', '))}</div>`]);
   });
   for (const x of out) rows.push([x.k, chOutRow(x)]);
-  chPaint(rows); chDownBtn();
+  // ზემოთ ვკითხულობთ: რაც ეკრანზე ჩანს, ადგილზე რჩება, თუნდაც ზემოთ ან ქვემოთ რამე დაემატოს
+  const top = chBox.getBoundingClientRect().top, keep = CHAT.stick ? null : $$('[data-mid]', chBox).find(e => e.getBoundingClientRect().bottom > top), id = keep?.dataset.mid, y = keep?.getBoundingClientRect().top;
+  chPaint(rows);
+  const now = id && $(`[data-mid="${id}"]`, chBox); if (now) chBox.scrollTop += now.getBoundingClientRect().top - y;
+  chDownBtn();
 }
 chBox.addEventListener('click', async e => {
   const b = n => e.target.closest(n);

@@ -29,9 +29,11 @@ export const onRequestGet = handler(async ({ request, env, data }) => {
     more = results.length > PAGE;
     rows = results.slice(0, PAGE).reverse();
   }
-  const read = await db.prepare('SELECT last_id FROM chat_reads WHERE user_id = ? AND channel = ?').bind(data.user.id, info.ch).first('last_id');
+  // ვინ სადამდე წაიკითხა: ჩემი ადგილი და დანარჩენი აქტიური თანამშრომლების ადგილი („ნახა“)
+  const { results: rd } = await db.prepare('SELECT r.user_id AS id, r.last_id AS lastId, u.active FROM chat_reads r JOIN users u ON u.id = r.user_id WHERE r.channel = ?').bind(info.ch).all();
+  const read = rd.find(r => r.id === data.user.id)?.lastId, seen = rd.filter(r => r.id !== data.user.id && r.active).map(({ id, lastId }) => ({ id, lastId }));
   const order = info.order ? { id: info.order.id, number: info.order.number, status: info.order.status, date: info.order.date, assigneeId: info.order.assignee_id } : null;
-  return json({ ch: info.ch, order, messages: await withExtras(db, rows), more, readId: read || 0, now });
+  return json({ ch: info.ch, order, messages: await withExtras(db, rows), more, readId: read || 0, seen, now });
 });
 
 // POST /api/chat/messages {ch, body, mentionIds, withPhotos} — ახალი შეტყობინება. ცარიელი ტექსტი მხოლოდ ფოტოსთან ერთად (withPhotos).
