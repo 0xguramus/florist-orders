@@ -230,22 +230,23 @@ dialog::backdrop{background:rgba(12,18,15,.45);-webkit-backdrop-filter:blur(3px)
 
 /* ქეშიდან გახსნისას ჩატვირთვის ეკრანი საერთოდ არ ციმციმებს */
 .has-cache #boot{display:none}
-/* PWA install popup */
-.pwa-wrap{position:fixed;inset:0;z-index:100;display:flex;align-items:flex-end;justify-content:center;padding:16px 16px calc(16px + env(safe-area-inset-bottom));background:rgba(10,14,12,.35);animation:pwa-f .2s ease}
-.pwa-card{width:100%;max-width:420px;background:var(--card);color:var(--tx);border-radius:22px;padding:22px 20px 18px;box-shadow:var(--sh-lg);text-align:center;font-family:"FiraGO",-apple-system,sans-serif;animation:pwa-u .25s ease}
-.pwa-icon{border-radius:14px;display:block;margin:0 auto 10px}
-.pwa-card h2{margin:0 0 6px;font-size:18px;font-weight:700}
-.pwa-card p{margin:0 0 12px;color:var(--mu);font-size:14.5px}
-.pwa-steps{text-align:left;margin:0 0 14px;padding-left:22px;font-size:14.5px;line-height:1.6}
-.pwa-steps li{margin-bottom:6px}
-.pwa-share{vertical-align:-4px;color:#0a84ff;margin-left:2px}
-.pwa-btns{display:flex;flex-direction:column;gap:8px}
-.pwa-btns button{font:inherit;font-size:15px;font-weight:600;border:0;border-radius:14px;min-height:50px;padding:12px 18px}
-.pwa-ok{background:var(--ac);color:var(--ac-tx)}
-.pwa-later{background:var(--field);color:var(--mu)}
-@media (min-width:600px){.pwa-wrap{align-items:center}}
-@keyframes pwa-f{from{opacity:0}}
-@keyframes pwa-u{from{transform:translateY(24px);opacity:0}}
+@keyframes fadeIn{from{opacity:0}}
+/* ეკრანზე დაყენება */
+#dlg-install .dlg-h{justify-content:flex-start;gap:12px}
+#dlg-install .dlg-h img{border-radius:10px}
+#dlg-install .dlg-h h3{flex:1}
+.inst-lead{margin:0 0 14px;font-size:15px;line-height:1.5}
+.inst-steps{list-style:none;counter-reset:s;margin:0 0 14px;padding:0;background:var(--field);border-radius:var(--r-sm)}
+.inst-steps li{counter-increment:s;display:flex;gap:12px;padding:13px 14px;font-size:15px;line-height:1.7}
+.inst-steps li+li{border-top:1px solid var(--bd)}
+.inst-steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-radius:50%;background:var(--ac);color:var(--ac-tx);font-size:14px;font-weight:700;line-height:26px;text-align:center}
+.inst-steps li>div{min-width:0}
+.inst-steps small{display:block;font-size:13.5px;line-height:1.45;color:var(--mu);margin-top:3px}
+.inst-k{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:1px 9px;border-radius:8px;background:var(--card);border:1px solid var(--bd-2);font-weight:600;line-height:1.3;vertical-align:middle}
+.inst-k .ic{width:18px;height:18px;flex:none;color:var(--ac)}
+.inst-note{margin:0 2px 14px;font-size:13.5px;line-height:1.5;color:var(--mu)}
+.inst-end{display:flex;gap:8px;margin-top:8px}
+.inst-end .btn{flex:1;background:var(--field);box-shadow:none;padding:12px 10px}
 .num.no-num{opacity:.6;font-weight:500}
 
 /* საცავი */
@@ -277,7 +278,7 @@ dialog::backdrop{background:rgba(12,18,15,.45);-webkit-backdrop-filter:blur(3px)
 
 /* სრულეკრანიანი ნახვა */
 body.v-open{overflow:hidden}
-.viewer{position:fixed;inset:0;z-index:40;background:#000;color:#fff;display:flex;flex-direction:column;touch-action:pan-y;animation:pwa-f .18s ease;-webkit-user-select:none;user-select:none}
+.viewer{position:fixed;inset:0;z-index:40;background:#000;color:#fff;display:flex;flex-direction:column;touch-action:pan-y;animation:fadeIn .18s ease;-webkit-user-select:none;user-select:none}
 .viewer[hidden]{display:none}
 .v-top{position:absolute;top:0;left:0;right:0;z-index:3;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 28px;background:linear-gradient(rgba(0,0,0,.6),transparent)}
 .v-count{flex:1;text-align:center;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
