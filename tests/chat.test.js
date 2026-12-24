@@ -172,3 +172,33 @@ test('"seen": everyone gets the others\' read position, never beyond the last me
   await t.db.prepare('UPDATE users SET active = 0 WHERE id = ?').bind(ana.id).run();
   assert.ok(!(await seen(owner)).some(s => s.id === ana.id));
 });
+
+test('hearts: one per person, idempotent, polled by the others, only the author hears about it and only once', async () => {
+  const { t, owner, nino, ana } = await setup();
+  const m = (await send(t, nino, 'all', 'ვარდები მოვიდა')).body.message;
+  const heart = (who, on, id = m.id) => t.call(who, 'PUT', `/api/chat/messages/${id}/heart`, { body: { on } });
+  const bell = async who => (await t.db.prepare("SELECT title, body, actor_id, link FROM notifications WHERE user_id = ? AND kind = 'heart'").bind(who.id).all()).results;
+  assert.deepEqual(m.hearts, []);
+  const first = (await t.call(ana, 'GET', '/api/chat/messages?ch=all')).body;
+  for (let i = 0; i < 3; i++) assert.deepEqual((await heart(owner, true)).body.hearts.map(h => h.id), [owner.id]);   // განმეორება არ ითვლება
+  assert.equal((await heart(ana, true)).body.hearts.length, 2);
+  const poll = (await t.call(ana, 'GET', `/api/chat/messages?ch=all&after=${m.id}&since=${encodeURIComponent(first.now)}`)).body.messages;
+  assert.deepEqual(poll[0].hearts.map(h => h.name).sort(), [owner.name ?? 'Boss', 'ანა'].sort());
+  assert.equal((await bell(nino)).length, 2);
+  assert.equal((await bell(nino))[0].body, '„ვარდები მოვიდა“'); assert.equal((await bell(nino))[0].link, `chat:all@${m.id}`);
+  assert.equal((await bell(owner)).length + (await bell(ana)).length, 0);   // მხოლოდ ავტორს
+  // მოხსნა და ისევ დადება: მეორედ აღარ ეცნობება
+  assert.deepEqual((await heart(ana, false)).body.hearts.map(h => h.id), [owner.id]);
+  assert.deepEqual((await heart(ana, false)).body.hearts.map(h => h.id), [owner.id]);
+  assert.equal((await bell(nino)).length, 1);
+  await heart(ana, true); assert.equal((await bell(nino)).length, 1);
+  // საკუთარი გული შეიძლება, მაგრამ შეტყობინება არ მოდის
+  assert.equal((await heart(nino, true)).body.hearts.length, 3); assert.equal((await bell(nino)).length, 1);
+  // რედაქტირება გულის ამბავს არ ცვლის; წაშლა ყველაფერს შლის
+  await t.call(nino, 'PATCH', `/api/chat/messages/${m.id}`, { body: { body: 'სხვა ტექსტი' } });
+  assert.equal((await bell(nino))[0].body, '„ვარდები მოვიდა“');
+  assert.equal((await heart(owner, 'yes')).status, 400); assert.equal((await heart(owner, true, 99999)).status, 404);
+  await t.call(nino, 'DELETE', `/api/chat/messages/${m.id}`);
+  assert.equal((await heart(owner, true)).status, 404);
+  assert.equal(await t.db.prepare('SELECT COUNT(*) n FROM chat_hearts').first('n'), 0); assert.equal((await bell(nino)).length, 0);
+});

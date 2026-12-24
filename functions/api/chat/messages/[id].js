@@ -36,6 +36,7 @@ export const onRequestDelete = handler(async ({ params, env, data }) => {
   await db.batch([
     db.prepare(`UPDATE chat_messages SET body = '', deleted_at = datetime('now') WHERE id = ?`).bind(id),
     db.prepare('DELETE FROM chat_mentions WHERE message_id = ?').bind(id),
+    db.prepare('DELETE FROM chat_hearts WHERE message_id = ?').bind(id),
     chatDeleteStmt(db, row.channel, id),
   ]);
   return json({ ok: true });

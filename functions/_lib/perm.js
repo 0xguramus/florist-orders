@@ -72,6 +72,7 @@ const RULES = [
   ['PATCH', /^\/api\/chat\/messages\/[^/]+$/, ALL],
   ['DELETE', /^\/api\/chat\/messages\/[^/]+$/, ALL],
   ['POST', /^\/api\/chat\/messages\/[^/]+\/photos$/, ALL],
+  ['PUT', /^\/api\/chat\/messages\/[^/]+\/heart$/, ALL],
   ['GET', /^\/api\/chat\/messages\/[^/]+\/photos\/[^/]+$/, ALL],
 
   // შეტყობინებები (ზარი): ყველა მხოლოდ საკუთარს ხედავს და ნიშნავს (handler ფილტრავს user_id-ით)

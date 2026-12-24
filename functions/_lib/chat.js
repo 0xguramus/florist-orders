@@ -59,23 +59,25 @@ export async function getMessageRow(db, id) {
   return row;
 }
 
-// შეტყობინებებს ფოტოებსა და მოხსენიებებს უმატებს (ერთი batch)
+// შეტყობინებებს ფოტოებს, მოხსენიებებსა და გულებს უმატებს (ერთი batch)
 export async function withExtras(db, rows) {
   if (!rows.length) return [];
   const ids = rows.map(r => r.id), ph = ids.map(() => '?').join(',');
-  const [p, mm] = await db.batch([
+  const [p, mm, hh] = await db.batch([
     db.prepare(`SELECT cm.message_id, md.id, md.width, md.height FROM chat_media cm JOIN media md ON md.id = cm.media_id WHERE cm.message_id IN (${ph}) ORDER BY cm.id`).bind(...ids),
     db.prepare(`SELECT message_id, user_id FROM chat_mentions WHERE message_id IN (${ph})`).bind(...ids),
+    db.prepare(`SELECT h.message_id, h.user_id AS id, u.name FROM chat_hearts h JOIN users u ON u.id = h.user_id WHERE h.active = 1 AND h.message_id IN (${ph}) ORDER BY h.changed_at, h.user_id`).bind(...ids),
   ]);
-  const photos = new Map(), mentions = new Map();
+  const photos = new Map(), mentions = new Map(), hearts = new Map();
   for (const r of p.results) (photos.get(r.message_id) || photos.set(r.message_id, []).get(r.message_id)).push({ id: r.id, w: r.width, h: r.height });
   for (const r of mm.results) (mentions.get(r.message_id) || mentions.set(r.message_id, []).get(r.message_id)).push(r.user_id);
-  return rows.map(r => msgOut(r, photos.get(r.id) || [], mentions.get(r.id) || []));
+  for (const { message_id, id, name } of hh.results) (hearts.get(message_id) || hearts.set(message_id, []).get(message_id)).push({ id, name });
+  return rows.map(r => msgOut(r, photos.get(r.id) || [], mentions.get(r.id) || [], hearts.get(r.id) || []));
 }
 
-export const msgOut = (r, photos = [], mentions = []) => r.deleted_at
-  ? { id: r.id, ch: r.channel, byId: r.user_id, by: r.user_name, at: iso(r.created_at), deleted: true, body: '', photos: [], mentions: [] }
-  : { id: r.id, ch: r.channel, byId: r.user_id, by: r.user_name, at: iso(r.created_at), editedAt: iso(r.edited_at), body: r.body, photos, mentions };
+export const msgOut = (r, photos = [], mentions = [], hearts = []) => r.deleted_at
+  ? { id: r.id, ch: r.channel, byId: r.user_id, by: r.user_name, at: iso(r.created_at), deleted: true, body: '', photos: [], mentions: [], hearts: [] }
+  : { id: r.id, ch: r.channel, byId: r.user_id, by: r.user_name, at: iso(r.created_at), editedAt: iso(r.edited_at), body: r.body, photos, mentions, hearts };
 
 // შეტყობინების ფოტოების წაშლა (R2 + media); chat_media კასკადით იშლება
 export async function dropMessagePhotos(env, db, where, binds) {
