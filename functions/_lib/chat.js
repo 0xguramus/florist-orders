@@ -94,7 +94,7 @@ export async function chatCleanupForOrder(env, db, orderId) {
 }
 
 // ჩატის სია: არხები + ბოლო შეკვეთის საუბრები, თითოეულს ბოლო შეტყობინება და ჩემი წაუკითხავი რაოდენობა.
-// შეკვეთის საუბარი წაუკითხავად მხოლოდ მაშინ ითვლება, თუ მასში ჩართული ვარ: შემსრულებელი ვარ, დავწერე ან მომიხსენიეს.
+// გაყიდვის საუბრის წაუკითხავი ყველას ეთვლება, როგორც შეტყობინება მოდის ყველასთან. involved: შემსრულებელი ვარ, დავწერე ან მომიხსენიეს.
 export async function chatOverview(db, user) {
   const me = user.id;
   const recentCut = `datetime('now', '-${UNREAD_DAYS} days')`;
@@ -135,7 +135,7 @@ export async function chatOverview(db, user) {
     const o = orders.get(Number(ch.slice(6)));
     const involved = o.assignee_id === me || involvedCh.has(ch) || (unread.get(ch)?.mentions > 0);
     const c = counts(ch);
-    return { ch, orderId: o.id, number: o.number, status: o.status, date: o.date, involved, last: lastRows.get(ch) || null, unread: involved ? c.unread : 0, mentions: c.mentions };
+    return { ch, orderId: o.id, number: o.number, status: o.status, date: o.date, involved, last: lastRows.get(ch) || null, unread: c.unread, mentions: c.mentions };
   }).sort((a, b) => (b.last?.id || 0) - (a.last?.id || 0)).slice(0, 60);
   const total = channels.reduce((s, c) => s + c.unread, 0) + threads.reduce((s, t) => s + t.unread, 0);
   const mentions = channels.reduce((s, c) => s + c.mentions, 0) + threads.reduce((s, t) => s + t.mentions, 0);
