@@ -217,7 +217,7 @@ for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, 
 const TITLES = { orders: 'გაყიდვები', new: 'ახალი გაყიდვა', writeoff: 'ჩამოწერა', summary: 'ანგარიში', dash: 'ანგარიში', chat: 'ჩატი', tasks: 'დავალებები', media: 'ფოტოები და ვიდეოები', shifts: 'ცვლები', calendar: 'კალენდარი', activity: 'ვინ რა გააკეთა', automations: 'ავტომატიზაცია', staff: 'თანამშრომლები' };
 const OWNER_VIEWS = ['dash', 'activity', 'automations'];
 const canSee = v => !((v === 'staff' && !can.users) || (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs) || (v === 'new' && !can.write) || (OWNER_VIEWS.includes(v) && !isOwner()));
-const setTitle = t => { $('#hd-title').textContent = t; };
+const setTitle = t => { const h = $('#hd-title'); h.textContent = t; h.classList.toggle('long', t.length > 11); };   // გრძელი სათაური უფრო წვრილია და ორ ხაზად ეტევა ღილაკების გვერდით
 let backView = 'orders', backY = 0;   // საიდან გაიხსნა ფორმა და სად იყო გვერდი
 function show(view) {
   if (!TITLES[view] || !canSee(view)) view = 'orders';
@@ -251,13 +251,15 @@ function openMore() {
 $('#dlg-more').addEventListener('click', e => {
   const b = e.target.closest('[data-go]'); if (!b) return;
   $('#dlg-more').close();
-  if (b.dataset.go === 'chat') { chLeave(); loadChatList(); }
-  show(b.dataset.go);
+  if (b.dataset.go === 'chat') openChatHome(); else show(b.dataset.go);
 });
-// „მეტის“ ნიშანი: წაუკითხავი ჩატი და ჩემი ღია დავალებები ერთად
+// ჩატის სია: „მეტიდან“ და ზედა ზოლის ღილაკიდან
+function openChatHome() { chLeave(); show('chat'); loadChatList(); }
+$('#btn-chat').onclick = openChatHome;
+// „მეტის“ ნიშანი: ჩემი ღია დავალებები. წაუკითხავ ჩატს თავისი ღილაკი აჩვენებს ზედა ზოლში
 function updateMoreBadge() {
-  const n = ['#chat-badge', '#tasks-badge'].reduce((t, s) => t + ($(s).hidden ? 0 : parseInt($(s).textContent, 10) || 0), 0), b = $('#more-badge');
-  b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n); b.classList.toggle('late', !!$('#dlg-more .tab-badge.late:not([hidden])'));
+  const t = $('#tasks-badge'), b = $('#more-badge');
+  b.hidden = t.hidden; b.textContent = t.textContent; b.classList.toggle('late', t.classList.contains('late'));
 }
 // ანგარიში: მფლობელს ორი ხედი აქვს, პერიოდი და ერთი დღე; ფლორისტს მხოლოდ პერიოდი
 function renderRepSeg() {
@@ -2606,10 +2608,8 @@ function chPreview(ch, last) {
 
 function updateChatBadge() {
   const b = $('#chat-badge'), L = CHAT.list; if (!b || !L) return;
-  b.hidden = !L.unread; b.textContent = L.unread > 99 ? '99+' : String(L.unread); b.classList.toggle('late', L.mentions > 0);
-  updateMoreBadge();
-  const tab = $('#dlg-more [data-go=chat]');
-  if (tab) tab.setAttribute('aria-label', L.unread ? `ჩატი: წაუკითხავი ${L.unread}${L.mentions ? `, მოგიხსენიეს ${L.mentions}-ჯერ` : ''}` : 'ჩატი');
+  for (const x of [b, $('#chat-top-badge')]) { x.hidden = !L.unread; x.textContent = L.unread > 99 ? '99+' : String(L.unread); x.classList.toggle('late', L.mentions > 0); }
+  for (const x of [$('#btn-chat'), $('#dlg-more [data-go=chat]')]) x.setAttribute('aria-label', L.unread ? `ჩატი: წაუკითხავი ${L.unread}${L.mentions ? `, მოგიხსენიეს ${L.mentions}-ჯერ` : ''}` : 'ჩატი');
 }
 const onChatList = () => document.body.dataset.view === 'chat' && !CHAT.cur;
 async function loadChatList() {
