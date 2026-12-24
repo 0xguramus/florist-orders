@@ -838,6 +838,9 @@ body.in-thread>#toast{bottom:calc(var(--kb) + var(--safe-b) + 84px)}
 /* შეტყობინებები (ზარი) */
 .bell{position:relative}
 .bell .tab-badge{top:-3px;right:-4px}
+/* ჩატის ღილაკი: გაყიდვის ჩაწერისას სათაურს ადგილს უთმობს, ჩატში კი ფერით ჩანს, რომ უკვე აქ ხართ */
+body[data-view=new] #btn-chat{display:none}
+body[data-view=chat] #btn-chat{background:var(--ac-2);color:var(--ac)}
 #dlg-notif .dlg-h h3{flex:1}
 .nt-all{min-height:44px;border:0;background:none;color:var(--ac);font:inherit;font-size:13px;font-weight:600;padding:6px 8px;margin-right:4px}
 .nt-push{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;margin:0 0 10px;padding:10px 14px;border:0;border-radius:var(--r-sm);background:var(--field);color:var(--tx);font:inherit;font-size:15px;font-weight:600;text-align:left}
@@ -952,6 +955,9 @@ body.in-thread>#toast{bottom:calc(var(--kb) + var(--safe-b) + 84px)}
 /* ---------- მარტივი ეკრანები: ერთი სათაური, ნაკლები ბარათი, დიდი ღილაკები ---------- */
 .top{padding-top:calc(10px + env(safe-area-inset-top));padding-bottom:8px}
 .top h1{font-size:24px;letter-spacing:-.02em;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top h1.long{font-size:20px;line-height:1.15;white-space:normal}
+@media(max-width:380px){.brand{gap:8px}.top h1.long{font-size:17px}}
+@media(max-width:340px){.top h1{font-size:21px}.top h1.long{font-size:15px}}
 .top .sub{font-size:13.5px}
 .brand{min-height:44px}
 .hd-back{flex:none;width:44px;height:44px;margin-left:-6px;background:var(--card);color:var(--tx);box-shadow:var(--sh)}
