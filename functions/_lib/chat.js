@@ -62,7 +62,7 @@ export async function getMessageRow(db, id) {
 
 // შეტყობინებებს ფოტოებს, მოხსენიებებსა და გულებს უმატებს. idSql — რომელ შეტყობინებებს (SELECT, რომელიც id-ებს აბრუნებს, ან „?,?“ სია)
 export const extraStmts = (db, idSql, binds) => [
-  db.prepare(`SELECT cm.message_id, md.id, md.width, md.height FROM chat_media cm JOIN media md ON md.id = cm.media_id WHERE cm.message_id IN (${idSql}) ORDER BY cm.id`).bind(...binds),
+  db.prepare(`SELECT cm.message_id, md.id, md.width, md.height, md.thumb_key IS NOT NULL AS small FROM chat_media cm JOIN media md ON md.id = cm.media_id WHERE cm.message_id IN (${idSql}) ORDER BY cm.id`).bind(...binds),
   db.prepare(`SELECT message_id, user_id FROM chat_mentions WHERE message_id IN (${idSql})`).bind(...binds),
   db.prepare(`SELECT h.message_id, h.user_id AS id, u.name FROM chat_hearts h JOIN users u ON u.id = h.user_id WHERE h.active = 1 AND h.message_id IN (${idSql}) ORDER BY h.changed_at, h.user_id`).bind(...binds),
 ];
@@ -73,7 +73,7 @@ export async function withExtras(db, rows) {
 }
 export function addExtras(rows, [p, mm, hh]) {
   const photos = new Map(), mentions = new Map(), hearts = new Map();
-  for (const r of p.results) (photos.get(r.message_id) || photos.set(r.message_id, []).get(r.message_id)).push({ id: r.id, w: r.width, h: r.height });
+  for (const r of p.results) (photos.get(r.message_id) || photos.set(r.message_id, []).get(r.message_id)).push({ id: r.id, w: r.width, h: r.height, s: !!r.small });
   for (const r of mm.results) (mentions.get(r.message_id) || mentions.set(r.message_id, []).get(r.message_id)).push(r.user_id);
   for (const { message_id, id, name } of hh.results) (hearts.get(message_id) || hearts.set(message_id, []).get(message_id)).push({ id, name });
   return rows.map(r => msgOut(r, photos.get(r.id) || [], mentions.get(r.id) || [], hearts.get(r.id) || []));

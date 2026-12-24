@@ -19,7 +19,7 @@
     for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { touched = true; }, { capture: true, once: true });
     sw.addEventListener('controllerchange', async () => {
       if (!had) { had = true; return; }
-      const ks = await caches.keys().catch(() => []);   // შექმნის რიგით: ბოლო ახალი ვერსიისაა. ეს გვერდი შეიძლება უკვე ახალი იყოს
+      const ks = (await caches.keys().catch(() => [])).filter(k => k.startsWith('ft-static-'));   // შექმნის რიგით: ბოლო ახალი ვერსიისაა. ეს გვერდი შეიძლება უკვე ახალი იყოს
       stale = ks.length > 0 && ks.at(-1) !== 'ft-static-v' + mine;
       if (!touched && Date.now() - t0 < 15000) renew();
     });

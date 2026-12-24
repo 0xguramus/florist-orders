@@ -139,7 +139,7 @@ function keepShell() {   // სერვერმა მონაცემებ
   shellKept = true; navigator.serviceWorker.ready.then(r => r.active?.postMessage({ type: 'shell' })).catch(() => {});
 }
 // გასვლის მერე მთავარი გვერდი ისევ სერვერმა უნდა მოგვცეს (ანუ შესვლის გვერდზე გადაგვიყვანოს)
-async function dropShell() { if (window.caches) for (const k of await caches.keys()) await (await caches.open(k)).delete('/'); }
+async function dropShell() { if (window.caches) for (const k of await caches.keys()) { if (k.startsWith('ft-photos')) await caches.delete(k); else await (await caches.open(k)).delete('/'); } }   // ტელეფონში შენახული ფოტოებიც იშლება
 function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.flowapp = !!d.flowapp; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; db.cl = d.checklists || { date: null, runs: [] }; db.shifts = d.shifts || { date: null, today: [] }; }
 
 // ერთი მოთხოვნა (/api/bootstrap) ყველაფრისთვის; შედეგი მხოლოდ მაშინ ვრცელდება, თუ შუალედში ლოკალური ცვლილება არ მომხდარა
@@ -898,7 +898,7 @@ const canDeleteT = t => isOwner() || t.cb === ME.id;
 const taskById = id => db.tasks.find(x => sameId(x.id, id));
 const replaceTask = t => { db.tasks = db.tasks.some(x => sameId(x.id, t.id)) ? db.tasks.map(x => sameId(x.id, t.id) ? t : x) : [t, ...db.tasks]; };
 const dropTask = id => { db.tasks = db.tasks.filter(x => !sameId(x.id, id)); };
-const taskUrl = (tid, pid) => `/api/tasks/${tid}/photos/${pid}`;
+const taskUrl = (tid, pid) => `/api/tasks/${tid}/photos/${pid}`, SMALL = '?s=1';   // SMALL — ფოტოს მსუბუქი ვერსია სიებისთვის
 const TF = { who: 'all', ready: false, open: { late: true, today: true, future: true, done: false } };
 
 // ჩანართის ნიშანი: ჩემი ღია დავალებების რაოდენობა; წითელია, თუ რომელიმე ვადაგადაცილებულია
@@ -1026,28 +1026,38 @@ function toggleDone(id) {
 
 /* ---------- ფოტოები ---------- */
 // ბრაუზერში ფოტოს წინასწარ ვამცირებთ (გრძელი გვერდი ≤ 1600 px, JPEG): მობილურ ინტერნეტზე სწრაფად იტვირთება; ვერ გაიხსნა → ორიგინალი იგზავნება
+// small — კიდევ უფრო მსუბუქი ვერსია (≤ 720 px) საუბრისა და სიებისთვის; თუ ფოტო თვითონაა მსუბუქი, აღარ სჭირდება
+function jpegOf(img, w, h, max, q) {
+  const k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'), x = c.getContext('2d');
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(blob => r({ blob, w: c.width, h: c.height }), 'image/jpeg', q));
+}
 async function prepPhoto(file) {
   const type = guessType(file) || 'image/jpeg', name = file.name || 'photo.jpg';
   if (!type.startsWith('image/') || /svg|xml/.test(type)) throw new Error('ეს ფაილი ფოტო არ არის.');
   const url = URL.createObjectURL(file);
   try {
-    const img = await loadImg(url), w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, 1600 / Math.max(w, h));
-    if (k < 1 || file.size > 1.5 * 1024 * 1024 || /hei[cf]/.test(type)) {
-      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
-      if (blob) return { blob, type: 'image/jpeg', name: name.replace(/\.[^.]+$/, '') + '.jpg', w: c.width, h: c.height };
+    const img = await loadImg(url), w = img.naturalWidth, h = img.naturalHeight, out = { blob: file, type, name, w, h };
+    if (Math.max(w, h) > 1600 || file.size > 1.5 * 1024 * 1024 || /hei[cf]/.test(type)) {
+      const j = await jpegOf(img, w, h, 1600, 0.82);
+      if (j.blob) Object.assign(out, j, { type: 'image/jpeg', name: name.replace(/\.[^.]+$/, '') + '.jpg' });
     }
-    return { blob: file, type, name, w, h };
+    if (out.blob.size > 100 * 1024) { const s = (await jpegOf(img, w, h, 720, 0.7)).blob; if (s && s.size < out.blob.size / 2) out.small = s; }
+    return out;
   } catch {
     if (file.size > 25 * 1024 * 1024) throw new Error('ფოტო ძალიან დიდია (მაქსიმუმ 25 MB).');
     return { blob: file, type, name, w: null, h: null };
   } finally { URL.revokeObjectURL(url); }
 }
+// ფოტო და მისი მსუბუქი ვერსია ერთ მოთხოვნად მიდის: ჯერ ფოტო, ბოლო t ბაიტი კი მსუბუქია
+async function sendPhoto(path, file, extra = {}) {
+  const p = await prepPhoto(file), q = new URLSearchParams({ name: p.name, type: p.type, w: p.w || '', h: p.h || '', ...extra });
+  if (p.small) q.set('t', p.small.size);
+  return (await xhrSend('POST', `/api/${path}?${q}`, p.small ? new Blob([p.blob, p.small]) : p.blob, { 'content-type': p.type })).photo;
+}
 async function sendTaskPhoto(id, file, commentId) {
-  const p = await prepPhoto(file);
-  const q = new URLSearchParams({ name: p.name, type: p.type, w: p.w || '', h: p.h || '' }); if (commentId) q.set('commentId', commentId);
-  return (await xhrSend('POST', `/api/tasks/${id}/photos?${q}`, p.blob, { 'content-type': p.type })).photo;
+  return sendPhoto(`tasks/${id}/photos`, file, commentId ? { commentId } : {});
 }
 async function uploadTaskPhotos(id, files, commentId) {
   const ok = [];
@@ -1069,9 +1079,34 @@ $('#task-photo-input').onchange = async e => {
   if ($('#dlg-task').open && sameId(TD.id, p.id)) loadTaskDetail();
   if (ok.length) { if (p.thenDone) await setTask(p.id, { status: 'done' }); else toast(ok.length > 1 ? 'ფოტოები დაემატა.' : 'ფოტო დაემატა.'); }
 };
-const showPhoto = url => { $('#ph-img').src = url; $('#dlg-photo').showModal(); };
+// ფოტო სრულ ზომაზე: მსუბუქი ვერსია მაშინვე ჩანს, მკაფიო კი მის ადგილს იკავებს, როცა ბოლომდე ჩაიტვირთება. ph — ფოტო, რომელსაც დააჭირეს
+let phUrl = '';
+function showPhoto(url, ph) {
+  const img = $('#ph-img'), small = ph && $('img', ph); phUrl = url;
+  if (small?.naturalWidth) { img.src = small.src; img.style.width = `min(100%, ${(86 * small.naturalWidth / small.naturalHeight).toFixed(2)}vh)`; }
+  if (!small?.naturalWidth || small.src !== new URL(url, location.href).href) phFull(url); else phState('');
+  $('#dlg-photo').showModal();
+}
+function phState(s) { const e = $('#ph-state'); e.hidden = !s; e.textContent = s === 'bad' ? 'ვერ ჩაიტვირთა. თავიდან ცდა' : 'იტვირთება…'; e.disabled = s !== 'bad'; }
+function phFull(url) {
+  phState('load');
+  loadImg(url).then(() => { if (phUrl === url) { $('#ph-img').src = url; $('#ph-img').style.width = ''; phState(''); } }, () => { if (phUrl === url) phState('bad'); });
+}
+$('#ph-state').onclick = () => phFull(phUrl);
+// ფოტო სიასა და საუბარში: სანამ იტვირთება, ადგილი ციმციმებს; ვერ ჩაიტვირთა — თავისით ცდის, დაჭერა კი მაშინვე ცდის (load/error არ ბუშტავს, ამიტომ capture)
+const phOf = e => e.target.tagName === 'IMG' && e.target.closest('.pth');
+function phRetry(p) { const img = $('img', p); if (!p.isConnected || !p.classList.contains('bad')) return; p.classList.remove('bad'); img.src = img.src; }
+document.addEventListener('load', e => { const p = phOf(e); if (p) { p.classList.add('ok'); p.classList.remove('bad'); } }, true);
+document.addEventListener('error', e => {
+  const p = phOf(e); if (!p) return;
+  p.classList.remove('ok'); p.classList.add('bad');
+  const n = p._n = (p._n || 0) + 1; if (n <= 6) setTimeout(phRetry, 2000 * 2 ** n, p);
+}, true);
+const phRetryAll = () => { if (document.visibilityState === 'visible') $$('.pth.bad').forEach(phRetry); };
+addEventListener('online', phRetryAll); document.addEventListener('visibilitychange', phRetryAll);
+document.addEventListener('click', e => { const p = e.target.closest('.pth.bad'); if (p) { e.preventDefault(); e.stopPropagation(); phRetry(p); } }, true);
 $('#dlg-photo').addEventListener('click', e => { if (e.target === $('#dlg-photo') || e.target === $('.ph-box', $('#dlg-photo'))) $('#dlg-photo').close(); });
-$('#dlg-photo').addEventListener('close', () => { $('#ph-img').removeAttribute('src'); phZoom.reset(); });
+$('#dlg-photo').addEventListener('close', () => { phUrl = ''; $('#ph-img').removeAttribute('src'); $('#ph-img').style.width = ''; phZoom.reset(); });
 // გახსნილი ფოტო ორი თითით დიდდება, ერთით კი გადაადგილდება: თვითონ სურათი, არა მთელი გვერდი
 const phZoom = (() => {
   const img = $('#ph-img'), z = { s: 1, x: 0, y: 0 }; let last = null;
@@ -1094,7 +1129,7 @@ const phZoom = (() => {
 
 /* ---------- დავალების დეტალები, კომენტარები ---------- */
 const TD = { id: null, photos: [], comments: [], loaded: false, pend: [] };
-const photoThumbs = (tid, list) => list.map(p => `<button type="button" class="pth" data-photo="${p.id}" aria-label="ფოტოს გახსნა"><img loading="lazy" decoding="async" alt="" src="${taskUrl(tid, p.id)}"></button>`).join('');
+const photoThumbs = (tid, list) => list.map(p => `<button type="button" class="pth" data-photo="${p.id}" aria-label="ფოტოს გახსნა"><img loading="lazy" decoding="async" alt="" src="${taskUrl(tid, p.id)}${SMALL}"></button>`).join('');
 function openTask(id) {
   const t = taskById(id); if (!t) return;
   TD.id = t.id; TD.photos = []; TD.comments = []; TD.loaded = false; clearPending();
@@ -1159,7 +1194,7 @@ $('#td-main').addEventListener('click', async e => {
   else if (b('[data-take]')) setTask(t.id, { assigneeId: ME.id });
   else if (b('[data-release]')) setTask(t.id, { assigneeId: null });
   else if (b('[data-addphoto]')) askProof(t.id, false);
-  else if (b('[data-photo]')) showPhoto(taskUrl(t.id, b('[data-photo]').dataset.photo));
+  else if (b('[data-photo]')) showPhoto(taskUrl(t.id, b('[data-photo]').dataset.photo), b('[data-photo]'));
   else if (b('[data-order]')) { $('#dlg-task').close(); openOrder(b('[data-order]').dataset.order); }
   else if (b('[data-edit-task]')) { $('#dlg-task').close(); openTaskForm(t); }
   else if (b('[data-del-task]')) {
@@ -1171,7 +1206,7 @@ $('#td-main').addEventListener('click', async e => {
 });
 $('#td-main').addEventListener('change', e => { if (e.target.id === 'td-asg') setTask(TD.id, { assigneeId: e.target.value ? Number(e.target.value) : null }); });
 $('#td-comments').addEventListener('click', async e => {
-  const ph = e.target.closest('[data-photo]'); if (ph) { showPhoto(taskUrl(TD.id, ph.dataset.photo)); return; }
+  const ph = e.target.closest('[data-photo]'); if (ph) { showPhoto(taskUrl(TD.id, ph.dataset.photo), ph); return; }
   const d = e.target.closest('[data-cdel]'); if (!d) return;
   if (!confirm('წავშალოთ კომენტარი?')) return;
   try { await api(`tasks/${TD.id}/comments/${d.dataset.cdel}`, { method: 'DELETE' }); await loadTaskDetail(); }
@@ -1392,7 +1427,8 @@ $('#media-grid').addEventListener('load', e => { if (e.target.tagName === 'IMG')
 $('#media-grid').addEventListener('error', e => {
   const img = e.target; if (img.tagName !== 'IMG') return;
   const it = MEDIA.items.find(i => String(i.id) === img.closest('.mcell')?.dataset.id);
-  if (it && it.kind === 'photo' && !img.dataset.fb && it.thumb) { img.dataset.fb = '1'; img.src = fileUrl(it); } else img.remove();
+  const n = Number(img.dataset.n || 0) + 1;
+  if (it?.thumb && n <= 4) { img.dataset.n = n; setTimeout(() => { if (img.isConnected) img.src = img.src; }, 2000 * n); } else img.remove();   // მინიატურას თავიდან ვცდით; რამდენიმე მეგაბაიტიან ორიგინალს სიაში არ ვტვირთავთ
 }, true);
 $('#media-grid').addEventListener('click', e => {
   const c = e.target.closest('.mcell'); if (!c) return;
@@ -1959,7 +1995,7 @@ function renderChecklist() {
   $('#cl-items').innerHTML = r.items.map(it => {
     const busy = CL.busy.has(it.id), need = it.photoRequired && !it.photos.length && !it.checked;
     const who = it.checked && it.at ? `<span class="cl-who">${avatar(it.by || '?', it.byId)}${esc(it.by || '')} · ${esc(fmtWhen(it.at))}</span>` : '';
-    const ph = it.photos.length ? `<span class="cl-ph">${it.photos.map(pid => `<span class="cl-pw"><button type="button" class="pth" data-cph="${pid}" aria-label="ფოტოს გახსნა"><img loading="lazy" decoding="async" alt="" src="${clPhotoUrl(it.id, pid)}"></button>${locked || (it.checked && !isOwner()) ? '' : `<button type="button" class="cl-px" data-cpdel="${pid}" aria-label="ფოტოს წაშლა"><svg class="ic"><use href="#i-x"/></svg></button>`}</span>`).join('')}</span>` : '';
+    const ph = it.photos.length ? `<span class="cl-ph">${it.photos.map(pid => `<span class="cl-pw"><button type="button" class="pth" data-cph="${pid}" aria-label="ფოტოს გახსნა"><img loading="lazy" decoding="async" alt="" src="${clPhotoUrl(it.id, pid)}${SMALL}"></button>${locked || (it.checked && !isOwner()) ? '' : `<button type="button" class="cl-px" data-cpdel="${pid}" aria-label="ფოტოს წაშლა"><svg class="ic"><use href="#i-x"/></svg></button>`}</span>`).join('')}</span>` : '';
     return `<li class="cl-item${it.checked ? ' on' : ''}${need ? ' need' : ''}" data-id="${it.id}">
       <button type="button" class="cl-tap" data-ctoggle aria-pressed="${it.checked}"${busy || locked ? ' disabled' : ''}>
         <span class="cl-ck"><svg class="ic"><use href="#i-check"/></svg></span>
@@ -1998,9 +2034,7 @@ async function clToggle(iid, want) {
   } finally { CL.busy.delete(iid); refreshClViews(); }
 }
 async function sendClPhoto(iid, file) {
-  const p = await prepPhoto(file);
-  const q = new URLSearchParams({ name: p.name, type: p.type, w: p.w || '', h: p.h || '' });
-  return (await xhrSend('POST', `/api/checklists/items/${iid}/photos?${q}`, p.blob, { 'content-type': p.type })).photo;
+  return sendPhoto(`checklists/items/${iid}/photos`, file);
 }
 function askClProof(iid, thenCheck) {
   CL.proof = { iid, thenCheck };
@@ -2025,7 +2059,7 @@ $('#cl-items').addEventListener('click', async e => {
   const li = e.target.closest('.cl-item'); if (!li) return;
   const iid = Number(li.dataset.id), loc = clLocate(iid); if (!loc) return;
   const ph = e.target.closest('[data-cph]');
-  if (ph) { showPhoto(clPhotoUrl(iid, ph.dataset.cph)); return; }
+  if (ph) { showPhoto(clPhotoUrl(iid, ph.dataset.cph), ph); return; }
   const del = e.target.closest('[data-cpdel]');
   if (del) {
     if (!confirm('წავშალოთ ფოტო?')) return;
@@ -2807,7 +2841,7 @@ function chBody(m) {
   const plain = s => names.reduce((h, [uid, n]) => h.split('@' + esc(n)).join(`<span class="ment${uid === ME.id ? ' me' : ''}">@${esc(n)}</span>`), esc(s));
   return String(m.body).split(/(https?:\/\/[^\s<>"]*[^\s<>".,!?;:)])/).map((s, i) => i % 2 ? `<a href="${esc(s)}" target="_blank" rel="noopener noreferrer">${esc(s)}</a>` : plain(s)).join('');
 }
-const chPhotoUrl = (mid, pid) => CHAT.local.get(pid) || `/api/chat/messages/${mid}/photos/${pid}`;
+const chPhotoUrl = (mid, pid, small) => CHAT.local.get(pid) || `/api/chat/messages/${mid}/photos/${pid}${small ? SMALL : ''}`;   // small: ძველ ფოტოს მსუბუქი ვერსია არ აქვს
 const chRatio = p => p.w && p.h ? Math.min(1.7, Math.max(.75, p.w / p.h)).toFixed(3) : '1.333';
 const chPhotos = (list, one) => list.length ? `<div class="ch-ph n${Math.min(list.length, 4)}"${list.length === 1 ? ` style="--ar:${chRatio(list[0])}"` : ''}>${list.map(one).join('')}</div>` : '';
 // გულები: სერვერის სია + ჩემი ჯერ გაუგზავნელი ცვლილება. ერთი ადამიანი ერთხელ ითვლება
@@ -2844,7 +2878,7 @@ function chMsgRow(m, { cont, last }) {
   const d = new Date(m.at), mine = m.byId === ME.id, toMe = !mine && (m.mentions || []).includes(ME.id), acts = !m.deleted, h = m.deleted ? null : chHearts(m);
   const tm = `<small class="tm">${m.editedAt && !m.deleted ? 'შესწორდა · ' : ''}${hm(d)}</small>`;
   const inner = m.deleted ? `<div class="txt gone">შეტყობინება წაიშალა${tm}</div>`
-    : `${chPhotos(m.photos, p => `<button type="button" class="pth" data-cphoto="${m.id}:${p.id}" aria-label="ფოტოს გახსნა"><img decoding="async" alt="" src="${chPhotoUrl(m.id, p.id)}"></button>`)}${m.body ? `<div class="txt">${chBody(m)}${tm}</div>` : m.photos.length ? tm : `<div class="txt gone">ფოტო იტვირთება…${tm}</div>`}`;
+    : `${chPhotos(m.photos, p => `<button type="button" class="pth" data-cphoto="${m.id}:${p.id}" aria-label="ფოტოს გახსნა"><img loading="lazy" decoding="async" alt="" src="${chPhotoUrl(m.id, p.id, p.s)}"></button>`)}${m.body ? `<div class="txt">${chBody(m)}${tm}</div>` : m.photos.length ? tm : `<div class="txt gone">ფოტო იტვირთება…${tm}</div>`}`;
   return `<div class="msg ${mine ? 'mine' : 'theirs'}${cont ? ' cont' : ''}${toMe ? ' to-me' : ''}${acts ? ' acts' : ''}${h?.names.length ? ' loved' : ''}" data-mid="${m.id}"${mine ? '' : ` style="--h:${(Number(m.byId) * 67) % 360}"`}>
       ${mine ? '' : last ? avatar(m.by || '?', m.byId) : '<span class="av-sp"></span>'}
       <div class="bub${m.photos.length && !m.body ? ' only-ph' : ''}">
@@ -2932,7 +2966,7 @@ chBox.addEventListener('click', async e => {
   const b = n => e.target.closest(n);
   if (b('[data-chretry]')) { loadThread(); return; }
   const older = b('[data-older]'); if (older) { older.disabled = true; try { await loadOlder(); } catch (err) { toast(err.message); } older.disabled = false; return; }
-  const ph = b('[data-cphoto]'); if (ph) { const [mid, pid] = ph.dataset.cphoto.split(':').map(Number), open = () => showPhoto(chPhotoUrl(mid, pid)); if (e.detail) chTap(mid, open); else open(); return; }
+  const ph = b('[data-cphoto]'); if (ph) { const [mid, pid] = ph.dataset.cphoto.split(':').map(Number), open = () => showPhoto(chPhotoUrl(mid, pid), ph); if (e.detail) chTap(mid, open); else open(); return; }
   const o = b('[data-out]');
   if (o) { const x = CHAT.out.find(y => y.k === o.dataset.out); if (!x) return; if (b('[data-outgo]')) { x.state = 'queued'; chFlush(); } else if (b('[data-outx]')) chDiscard(x); return; }
   const row = b('[data-mid]'), id = row && Number(row.dataset.mid), m = CHAT.msgs.find(x => x.id === id);
@@ -3025,9 +3059,7 @@ $('#ch-text').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer: fine)').matches) { e.preventDefault(); $('#ch-form').requestSubmit(); }
 });
 async function sendChatPhoto(mid, file) {
-  const p = await prepPhoto(file);
-  const q = new URLSearchParams({ name: p.name, type: p.type, w: p.w || '', h: p.h || '' });
-  return (await xhrSend('POST', `/api/chat/messages/${mid}/photos?${q}`, p.blob, { 'content-type': p.type })).photo;
+  return sendPhoto(`chat/messages/${mid}/photos`, file);
 }
 $('#ch-form').addEventListener('submit', async e => {
   e.preventDefault();
