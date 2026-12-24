@@ -72,6 +72,19 @@ test('turning it on sends one confirmation to that device; a sale then reaches t
   assert.ok(claims.exp - Date.now() / 1000 < 86400);
 });
 
+test('chat on the phone reads like a message: the sender on top, only the text below; a sale chat also names the sale; the bell is unchanged', async () => {
+  const { t, owner, florist } = await setup(), a = await phone(), fid = (await t.db.prepare('SELECT id FROM flowers LIMIT 1').first()).id;
+  const order = async number => (await t.call(owner, 'POST', '/api/orders', { body: { date: '2026-12-24', number, price: 85, status: 'delivered', items: [{ flowerId: fid, qty: 3 }] } })).body.order.id;
+  const n12 = await order(12), none = await order(null);
+  await on(t, owner, a);
+  const say = async b => { sent = []; const r = await t.call(florist, 'POST', '/api/chat/messages', { body: b }); assert.equal(r.status, 201); await t.settle(); assert.equal(sent.length, 1); const { title, body } = (await a.open(sent[0].body)).notification; const n = (await t.call(owner, 'GET', '/api/notifications')).body.items[0]; return { push: [title, body], bell: [n.title, n.body, n.actor] }; };
+  assert.deepEqual(await say({ ch: 'all', body: 'ვარდები მოვიდა' }), { push: ['ნინო', 'ვარდები მოვიდა'], bell: ['ჩატი: მთელი გუნდი', 'ვარდები მოვიდა', 'ნინო'] });
+  assert.deepEqual(await say({ ch: 'all', body: '@Boss ნახე', mentionIds: [owner.id] }), { push: ['ნინო', '@Boss ნახე'], bell: ['მოგიხსენიეს: მთელი გუნდი', '@Boss ნახე', 'ნინო'] });
+  assert.deepEqual((await say({ ch: 'all', body: '', withPhotos: true })).push, ['ნინო', '📷 ფოტო']);
+  assert.deepEqual(await say({ ch: `order:${n12}`, body: 'ლენტი თეთრი' }), { push: ['ნინო · გაყიდვა №12', 'ლენტი თეთრი'], bell: ['ჩატი: გაყიდვა №12', 'ლენტი თეთრი', 'ნინო'] });
+  assert.deepEqual((await say({ ch: `order:${none}`, body: 'მზადაა' })).push, ['ნინო · გაყიდვა, 24 დეკ', 'მზადაა']);
+});
+
 test('it stops after turning off, a password change, deactivation, or when the phone is gone; another person on the same phone takes it over', async () => {
   const { t, owner, florist, sell } = await setup(), a = await phone(), count = () => t.db.prepare('SELECT COUNT(*) n FROM push_subs').first('n');
   await on(t, owner, a);
