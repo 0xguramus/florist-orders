@@ -20,5 +20,5 @@ export const onRequestPost = handler(async ({ params, request, env, data }) => {
     await discardPhoto(env, item, key);
     throw e;
   }
-  return json({ photo: { id: item.id, w: item.w, h: item.h } }, 201);
+  return json({ photo: { id: item.id, w: item.w, h: item.h, s: item.thumb } }, 201);
 });

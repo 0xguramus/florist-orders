@@ -1,5 +1,5 @@
 import { handler, json, parseId, HttpError, forbidden } from '../../../../../_lib/db.js';
-import { bucket, serveObject } from '../../../../../_lib/media.js';
+import { servePhoto } from '../../../../../_lib/media.js';
 import { getItemRow, canSee, isMgr } from '../../../../../_lib/checklists.js';
 import { removeMediaRows } from '../../../../../_lib/media.js';
 
@@ -12,8 +12,7 @@ export const onRequestGet = handler(async ({ params, request, env, data }) => {
   if (!canSee(data.user, row)) throw gone();
   const m = await env.DB.prepare(LINKED).bind(itemId, parseId(params.mid)).first();
   if (!m) throw gone();
-  bucket(env);
-  return serveObject(env, request, { key: m.r2_key, size: m.size, mime: m.mime, filename: m.filename, download: false, cache: 'private, max-age=86400' });
+  return servePhoto(env, request, m);
 });
 
 // DELETE — მფლობელი ნებისმიერს; სხვა — მხოლოდ თავისას და სანამ პუნქტი მონიშნული არ არის

@@ -458,6 +458,17 @@ textarea::placeholder{color:var(--mu);opacity:.85}
 .pgrid.sm{margin:8px 0 0}
 .pth{border:0;padding:0;border-radius:12px;overflow:hidden;aspect-ratio:1;background:var(--field);display:block}
 .pth img{width:100%;height:100%;object-fit:cover;display:block}
+/* სანამ ფოტო იტვირთება, მისი ადგილი ციმციმებს; ვერ ჩაიტვირთა — ეწერება, რომ დაჭერით თავიდან ცდის */
+.pth{position:relative}
+.pth:not(.ok):not(.bad){animation:pthWait 1.3s ease-in-out infinite alternate}
+@keyframes pthWait{to{background:var(--ac-3)}}
+.pth img{position:relative}
+.ch-ph .pth:not(.ok):not(.bad)::before{content:"იტვირთება…";position:absolute;inset:0;display:grid;place-items:center;font-size:13px;color:var(--mu)}
+.pth.bad img{visibility:hidden}
+.pth.bad::after{content:"ვერ ჩაიტვირთა. დააჭირეთ";position:absolute;inset:0;display:grid;place-items:center;padding:8px;text-align:center;font-size:13px;line-height:1.3;color:var(--mu)}
+.cl-pw .pth.bad::after{content:"↻";font-size:22px}
+.ph-state{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:1;border:0;border-radius:999px;padding:10px 16px;background:rgba(0,0,0,.65);color:#fff;font:inherit;font-size:14px;font-weight:600;white-space:nowrap}
+.ph-state[hidden]{display:none}
 .comments{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:12px}
 .comments li.meta{display:block;color:var(--mu);font-size:13px;margin:0}
 .c-h{display:flex;align-items:center;gap:8px;font-size:13px}

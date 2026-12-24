@@ -1,16 +1,15 @@
 import { handler, json, parseId, HttpError, forbidden } from '../../../../_lib/db.js';
-import { bucket, serveObject } from '../../../../_lib/media.js';
+import { servePhoto } from '../../../../_lib/media.js';
 import { getTaskRow, isMgr, dropPhotos } from '../../../../_lib/tasks.js';
 
-const LINKED = `SELECT m.id, m.r2_key, m.size, m.mime, m.filename, m.created_by FROM task_media tm JOIN media m ON m.id = tm.media_id WHERE tm.task_id = ? AND m.id = ?`;
+const LINKED = `SELECT m.id, m.r2_key, m.thumb_key, m.size, m.mime, m.filename, m.created_by FROM task_media tm JOIN media m ON m.id = tm.media_id WHERE tm.task_id = ? AND m.id = ?`;
 const gone = () => new HttpError(404, 'ფოტო ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
 
 // GET /api/tasks/:id/photos/:mid — ფოტოს ფაილი (მხოლოდ ამ დავალებაზე მიბმული)
 export const onRequestGet = handler(async ({ params, request, env }) => {
   const row = await env.DB.prepare(LINKED).bind(parseId(params.id), parseId(params.mid)).first();
   if (!row) throw gone();
-  bucket(env);
-  return serveObject(env, request, { key: row.r2_key, size: row.size, mime: row.mime, filename: row.filename, download: false, cache: 'private, max-age=86400' });
+  return servePhoto(env, request, row);
 });
 
 // DELETE /api/tasks/:id/photos/:mid — მფლობელი ნებისმიერს; სხვა — მხოლოდ თავისას და მხოლოდ სანამ დავალება შესრულებული არ არის
