@@ -1,6 +1,6 @@
 import { handler, json, readJson, parseId, HttpError, forbidden } from '../../../_lib/db.js';
 import { openChannel, cleanBody, withExtras, getMessageRow, dropMessagePhotos, notFoundMsg } from '../../../_lib/chat.js';
-import { mentionUpdateStmt, mentionDeleteStmt } from '../../../_lib/notify.js';
+import { chatUpdateStmt, chatDeleteStmt } from '../../../_lib/notify.js';
 
 const isMgr = u => u.role === 'owner';
 
@@ -19,7 +19,7 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
   }
   await db.batch([
     db.prepare(`UPDATE chat_messages SET body = ?, edited_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`).bind(body, id),
-    mentionUpdateStmt(db, row.channel, id, body),
+    chatUpdateStmt(db, row.channel, id, body),
   ]);
   const [msg] = await withExtras(db, [await getMessageRow(db, id)]);
   return json({ message: msg });
@@ -36,7 +36,7 @@ export const onRequestDelete = handler(async ({ params, env, data }) => {
   await db.batch([
     db.prepare(`UPDATE chat_messages SET body = '', deleted_at = datetime('now') WHERE id = ?`).bind(id),
     db.prepare('DELETE FROM chat_mentions WHERE message_id = ?').bind(id),
-    mentionDeleteStmt(db, row.channel, id),
+    chatDeleteStmt(db, row.channel, id),
   ]);
   return json({ ok: true });
 });

@@ -101,7 +101,7 @@ export async function loadRunDetail(db, user, id) {
 
 export const notFoundItem = () => new HttpError(404, 'პუნქტი ვერ მოიძებნა.');
 export async function getItemRow(db, id) {
-  const row = await db.prepare(`SELECT i.id, i.run_id, i.checked, i.photo_required, r.date, r.roles FROM checklist_run_items i JOIN checklist_runs r ON r.id = i.run_id WHERE i.id = ?`).bind(id).first();
+  const row = await db.prepare(`SELECT i.id, i.run_id, i.checked, i.photo_required, r.name, r.date, r.roles FROM checklist_run_items i JOIN checklist_runs r ON r.id = i.run_id WHERE i.id = ?`).bind(id).first();
   if (!row) throw notFoundItem();
   return row;
 }

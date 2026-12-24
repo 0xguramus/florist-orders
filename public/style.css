@@ -793,6 +793,12 @@ body.in-thread main{padding-bottom:calc(var(--safe-b) + 8px)}
 .bell .tab-badge{top:-3px;right:-4px}
 #dlg-notif .dlg-h h3{flex:1}
 .nt-all{min-height:44px;border:0;background:none;color:var(--ac);font:inherit;font-size:13px;font-weight:600;padding:6px 8px;margin-right:4px}
+.nt-push{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;margin:0 0 10px;padding:10px 14px;border:0;border-radius:var(--r-sm);background:var(--field);color:var(--tx);font:inherit;font-size:15px;font-weight:600;text-align:left}
+.nt-push[hidden]{display:none}
+.nt-push span{flex:1}
+.nt-push .ic{color:var(--ac)}
+.nt-push .chev{color:var(--mu)}
+#push-state{font-size:13.5px;color:var(--mu);font-weight:500}
 .nt-list{display:flex;flex-direction:column;gap:2px;max-height:min(65vh,560px);overflow:auto;margin:0 -6px}
 .nt{display:flex;gap:10px;align-items:flex-start;text-align:left;border:0;background:none;color:var(--tx);font:inherit;padding:10px 8px;border-radius:12px;width:100%}
 .nt:hover{background:var(--field)}

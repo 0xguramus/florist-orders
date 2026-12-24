@@ -7,7 +7,7 @@ export const FORMAT = 'flowtracker-backup/1';
 export const KEY_RE = /^backup\/(daily|monthly|manual)\/[0-9T-]{7,17}\.json\.gz$/;
 export const KEEP = { 'backup/daily/': 30, 'backup/monthly/': 12, 'backup/manual/': 10 };
 const SKIP = /^(sqlite_|_cf_|d1_)/;   // სისტემური ცხრილები
-const SKIP_DATA = new Set(['login_failures']);   // დროებითი მონაცემები: სტრუქტურა ინახება, შიგთავსი — არა
+const SKIP_DATA = new Set(['login_failures', 'push_subs']);   // დროებითი მონაცემები და მოწყობილობების გამოწერები: სტრუქტურა ინახება, შიგთავსი — არა
 
 export const tbilisiNow = (now = Date.now()) => new Date(now + 4 * 3600e3).toISOString();   // თბილისი = UTC+4 (ზაფხულის დრო არ აქვს)
 

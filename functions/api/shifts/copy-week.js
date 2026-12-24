@@ -1,9 +1,11 @@
 import { handler, json, readJson, HttpError } from '../../_lib/db.js';
 import { isDate, weekStart, dayShift, loadRange, findOverlaps, insertShift, getShift, stamp } from '../../_lib/shifts.js';
+import { shiftsEvent } from '../../_lib/notify.js';
 
 // POST /api/shifts/copy-week {from, to, preview?} — from და to კვირის ორშაბათებია (ან ნებისმიერი დღე, ორშაბათზე გადავა).
 // preview: true — ცვლილება არ იწერება, მხოლოდ რა მოხდებოდა.
-export const onRequestPost = handler(async ({ request, env, data }) => {
+export const onRequestPost = handler(async ctx => {
+  const { request, env, data } = ctx;
   const b = await readJson(request);
   if (!isDate(b?.from) || !isDate(b?.to)) throw new HttpError(400, 'თარიღი არასწორია.');
   const srcFrom = weekStart(b.from), dstFrom = weekStart(b.to);
@@ -34,5 +36,6 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
     created.push(shift);
     if (ov.length) overlaps.push({ date: t.date, shiftId: id, overlaps: ov });
   }
+  await shiftsEvent(ctx, created, true);
   return json({ from: srcFrom, to: dstFrom, created, skipped, overlaps });
 });

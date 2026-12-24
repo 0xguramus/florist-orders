@@ -1,5 +1,6 @@
 import { handler, json, readJson, HttpError } from '../../../_lib/db.js';
 import { bucket, classify, cleanFilename, checkKey, insertMedia, meta, PART_SIZE, MAX_SIZE } from '../../../_lib/media.js';
+import { mediaEvent } from '../../../_lib/notify.js';
 
 const up = (env, params, url) => bucket(env).resumeMultipartUpload(checkKey(url.searchParams.get('key')), String(params.uploadId));
 
@@ -19,7 +20,8 @@ export const onRequestPut = handler(async ({ request, env, params }) => {
 });
 
 // POST /api/media/multipart/:uploadId?key= {parts:[{partNumber,etag}], name, type, w, h, d} — დასრულება + ჩანაწერი ბაზაში
-export const onRequestPost = handler(async ({ request, env, params, data }) => {
+export const onRequestPost = handler(async ctx => {
+  const { request, env, params, data } = ctx;
   const url = new URL(request.url), key = checkKey(url.searchParams.get('key'));
   const b = await readJson(request);
   const parts = Array.isArray(b.parts) ? b.parts.map(p => ({ partNumber: Number(p.partNumber), etag: String(p.etag) })) : [];
@@ -31,6 +33,7 @@ export const onRequestPost = handler(async ({ request, env, params, data }) => {
   catch (e) { console.error(e); throw new HttpError(502, 'ატვირთვის დასრულება ვერ მოხერხდა. სცადეთ თავიდან.'); }
   if (obj.size > MAX_SIZE) { await env.MEDIA.delete(key).catch(() => {}); throw new HttpError(413, 'ფაილი ძალიან დიდია.'); }
   const item = await insertMedia(env.DB, env, { key, mime, kind, name, size: obj.size, ...meta(b) }, data.user);
+  await mediaEvent(ctx, item);
   return json({ item }, 201);
 });
 

@@ -1,10 +1,12 @@
 import { handler, json, readJson, parseId, HttpError } from '../../../_lib/db.js';
 import { getItemRow, canSee, canActOn, itemOut } from '../../../_lib/checklists.js';
+import { checklistDone } from '../../../_lib/notify.js';
 import { forbidden } from '../../../_lib/db.js';
 
 // PATCH /api/checklists/items/:id {checked: true|false} — მონიშვნა / მოხსნა. ორივე იწერება ჟურნალში (ვინ, როდის).
 // ფოტოს მოთხოვნიანი პუნქტი ფოტოს გარეშე არ მოინიშნება: შემოწმება იმავე UPDATE-შია (შეჯიბრი არ არის), 409.
-export const onRequestPatch = handler(async ({ params, request, env, data }) => {
+export const onRequestPatch = handler(async ctx => {
+  const { params, request, env, data } = ctx;
   const id = parseId(params.id), db = env.DB, user = data.user;
   const b = await readJson(request);
   if (typeof b?.checked !== 'boolean') throw new HttpError(400, 'არასწორი მოთხოვნა.');
@@ -22,5 +24,6 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
   if (!upd.meta.changes && b.checked && !cur.checked) throw new HttpError(409, 'ამ პუნქტს ფოტო სჭირდება. ჯერ ატვირთეთ ფოტო, შემდეგ მონიშნეთ.');
   const ph = await db.prepare('SELECT media_id FROM checklist_media WHERE item_id = ? ORDER BY media_id').bind(id).all();
   const counts = await db.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(checked), 0) AS done FROM checklist_run_items WHERE run_id = ?').bind(row.run_id).first();
+  if (b.checked && upd.meta.changes && counts.done === counts.total) await checklistDone(ctx, { id: row.run_id, name: row.name, date: row.date, roles: row.roles });
   return json({ item: itemOut(cur, ph.results.map(p => p.media_id)), run: { id: row.run_id, total: counts.total, done: counts.done } });
 });

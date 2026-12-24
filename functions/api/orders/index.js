@@ -7,7 +7,8 @@ import { parseExtras, checkOrderRights, resolveAssignee, diffOrder, historyStmts
 export const onRequestGet = handler(async ({ env }) => json({ orders: await loadOrders(env.DB) }));
 
 // POST /api/orders — create (status defaults to „new“ = მოსამზადებელი; the app sends „delivered“ for an ordinary sale)
-export const onRequestPost = handler(async ({ request, env, data }) => {
+export const onRequestPost = handler(async ctx => {
+  const { request, env, data } = ctx;
   const body = await readJson(request), db = env.DB, user = data.user;
   const o = await validateOrder(db, body), x = parseExtras(body), d = parseDetails(body);
   const status = x.status ?? 'new', assigneeId = x.assigneeId ?? null, dueAt = x.dueAt ?? null;
@@ -33,8 +34,9 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
   }
   const id = ins.results[0].id;
   const ev = { id, number: o.number, status, assigneeId, delivery: d.delivery ?? null, address: d.address ?? '', createdBy: user.id, dueAt };
-  await orderEvents(db, user, null, ev);
-  await runAutomations(db, user, null, ev);
+  const [saved] = await loadOrders(db, 'WHERE o.id = ?', [id]);
+  await orderEvents(ctx, null, saved);
+  await runAutomations(ctx, null, ev);
   const [order] = await loadOrders(db, 'WHERE o.id = ?', [id]);
   return json({ order }, 201);
 });

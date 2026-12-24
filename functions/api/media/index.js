@@ -1,5 +1,6 @@
 import { handler, json, HttpError } from '../../_lib/db.js';
 import { bucket, classify, cleanFilename, newKey, insertMedia, meta, toItem, COLS, FROM, SINGLE_MAX, galleryOnly } from '../../_lib/media.js';
+import { mediaEvent } from '../../_lib/notify.js';
 
 // GET /api/media?kind=photo|video&before=<id>&limit=60 — ახლიდან ძველისკენ, გვერდ-გვერდ
 export const onRequestGet = handler(async ({ request, env }) => {
@@ -23,7 +24,8 @@ export const onRequestGet = handler(async ({ request, env }) => {
 });
 
 // POST /api/media?name=&type=&w=&h=&d= — ერთი ფაილი (ბოდი = ფაილის ბაიტები). დიდი ფაილები multipart-ით იტვირთება.
-export const onRequestPost = handler(async ({ request, env, data }) => {
+export const onRequestPost = handler(async ctx => {
+  const { request, env, data } = ctx;
   const q = new URL(request.url).searchParams;
   const MEDIA = bucket(env);
   const name = cleanFilename(q.get('name'));
@@ -44,5 +46,6 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
   }
   if (!size) { await MEDIA.delete(key); throw new HttpError(400, 'ფაილი ცარიელია.'); }
   const item = await insertMedia(env.DB, env, { key, mime, kind, name, size, ...meta(Object.fromEntries(q)) }, data.user);
+  await mediaEvent(ctx, item);
   return json({ item }, 201);
 });

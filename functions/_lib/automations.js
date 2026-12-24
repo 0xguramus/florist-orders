@@ -5,7 +5,7 @@
 // წესის ქმედება სხვა წესს არ იწვევს (მინიჭება სტატუსს არ ცვლის), ასე რომ ჯაჭვური ციკლი შეუძლებელია.
 import { HttpError } from './db.js';
 import { STATUSES, STATUS_KA } from './orders.js';
-import { notify } from './notify.js';
+import { broadcast } from './notify.js';
 
 export const TRIGGERS = ['order_created', 'order_status'];
 export const ACTIONS = ['assign', 'notify', 'task'];
@@ -63,7 +63,9 @@ export async function getRule(db, id) {
 
 // ერთი შეკვეთის ცვლილების შემდეგ: რომელი აქტიური წესები ერგება და შესრულდეს.
 // prev — ძველი { status } (ახალზე null); next — { id, number, status, assigneeId, dueAt }
-export async function runAutomations(db, actor, prev, next) {
+export async function runAutomations(ctx, prev, next) {
+  const db = ctx.env.DB;
+  const only = (userId, n) => broadcast(ctx, { ...n, audience: u => u.id === userId });   // წესის შეტყობინება ერთ ადამიანს ეხება
   try {
     const created = !prev, statusChanged = prev && prev.status !== next.status;
     if (!created && !statusChanged) return;
@@ -85,15 +87,16 @@ export async function runAutomations(db, actor, prev, next) {
         if (!res.meta.changes) continue;
         assignee = r.user_id;
         await db.prepare(`INSERT INTO order_history (order_id, kind, old_val, new_val, user_id) VALUES (?, 'assignee', NULL, ?, NULL)`).bind(next.id, r.user_name).run();
-        await notify(db, actor.id, [{ userId: r.user_id, kind: 'order_assigned', title: `გაყიდვა ${no} თქვენ მოგენიჭათ`, body: 'ავტომატიზაცია', link: `order:${next.id}` }]);
+        await only(r.user_id, { kind: 'order_assigned', title: `გაყიდვა ${no} თქვენ მოგენიჭათ`, body: 'ავტომატიზაცია', link: `order:${next.id}` });
       } else if (r.action === 'notify') {
         const what = r.trigger === 'order_created' ? `ახალი გაყიდვა ${no}` : `გაყიდვა ${no}: ${STATUS_KA[next.status] || next.status}`;
-        await notify(db, actor.id, [{ userId: r.user_id, kind: 'automation', title: what, body: next.address || '', link: `order:${next.id}` }]);
+        await only(r.user_id, { kind: 'automation', title: what, body: 'ავტომატიზაცია', link: `order:${next.id}` });
       } else if (r.action === 'task') {
         const due = r.task_due_min != null ? new Date(Date.now() + r.task_due_min * 60000).toISOString() : (next.dueAt ?? null);
         const t = await db.prepare(`INSERT INTO tasks (title, assignee_id, due_at, order_id, created_by, status) VALUES (?, ?, ?, ?, ?, 'todo') RETURNING id`)
           .bind(r.task_title, r.user_id ?? null, due, next.id, r.created_by ?? null).first();
-        if (r.user_id != null) await notify(db, actor.id, [{ userId: r.user_id, kind: 'task_assigned', title: 'ახალი დავალება მოგენიჭათ', body: `${r.task_title} · ${no}`, link: `task:${t.id}` }]);
+        await broadcast(ctx, { kind: 'task_new', title: r.user_name ? `ახალი დავალება: ${r.user_name}` : 'ახალი დავალება', body: `${r.task_title} · ${no}`, link: `task:${t.id}`,
+          personal: r.user_id != null ? { [r.user_id]: { kind: 'task_assigned', title: 'ახალი დავალება მოგენიჭათ' } } : {} });
       }
     }
   } catch (e) { console.error('automations failed', e); }   // წესის შეცდომამ შეკვეთის შენახვა არ უნდა ჩაშალოს

@@ -10,7 +10,8 @@ export const onRequestGet = handler(async ({ request, env }) => {
 });
 
 // POST /api/tasks — მფლობელი: ნებისმიერი შემსრულებელი (ან არავინ = ნებისმიერი). ფლორისტი: საკუთარი თავისთვის ან მფლობელისთვის.
-export const onRequestPost = handler(async ({ request, env, data }) => {
+export const onRequestPost = handler(async ctx => {
+  const { request, env, data } = ctx;
   const db = env.DB, user = data.user;
   const x = parseTask(await readJson(request));
   const title = cleanTitle(x.title);
@@ -21,6 +22,6 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
   await checkOrderLink(db, x.orderId ?? null, null);
   const row = await db.prepare(`INSERT INTO tasks (title, description, assignee_id, due_at, priority, status, photo_required, order_id, created_by) VALUES (?, ?, ?, ?, ?, 'todo', ?, ?, ?) RETURNING id`)
     .bind(title, x.description ?? '', asg?.id ?? null, x.dueAt ?? null, x.priority ?? 'normal', x.photoRequired ?? 0, x.orderId ?? null, user.id).first();
-  await taskEvents(db, user, null, { id: row.id, title, assigneeId: asg?.id ?? null, status: 'todo', createdBy: user.id });
+  await taskEvents(ctx, null, { id: row.id, title, assigneeId: asg?.id ?? null, status: 'todo', createdBy: user.id });
   return json({ task: await loadTask(db, row.id) }, 201);
 });

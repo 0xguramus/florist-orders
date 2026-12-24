@@ -77,6 +77,9 @@ const RULES = [
   // შეტყობინებები (ზარი): ყველა მხოლოდ საკუთარს ხედავს და ნიშნავს (handler ფილტრავს user_id-ით)
   ['GET', /^\/api\/notifications$/, ALL],
   ['POST', /^\/api\/notifications\/read$/, ALL],
+  ['GET', /^\/api\/push$/, ALL],                                       // ამ მოწყობილობის ჩართვა/გამორთვა
+  ['POST', /^\/api\/push$/, ALL],
+  ['DELETE', /^\/api\/push$/, ALL],
 
   // ავტომატიზაციები („როცა … → მაშინ …“ წესები) — მხოლოდ მფლობელი
   ['GET', /^\/api\/automations$/, OWNER],

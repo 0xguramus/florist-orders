@@ -1,11 +1,13 @@
 import { handler, json, parseId, HttpError, forbidden } from '../../../_lib/db.js';
 import { bucket, storeUploadedPhoto, discardPhoto } from '../../../_lib/media.js';
+import { taskPhotoEvent } from '../../../_lib/notify.js';
 import { getTaskRow, canChangeTask, MAX_TASK_PHOTOS } from '../../../_lib/tasks.js';
 
 // POST /api/tasks/:id/photos?name=&type=&w=&h=[&commentId=] — ერთი ფოტო (ბოდი = ბაიტები). იგივე R2 საცავი და იგივე მედია-ფუნქციებია, რაც „საცავში“.
 // commentId-ის გარეშე ფოტო თავად დავალებას ემატება (შესრულების დამადასტურებელი) — ამას აკეთებს ის, ვისაც სტატუსის შეცვლა შეუძლია;
 // კომენტარის ფოტო — კომენტარის ავტორი.
-export const onRequestPost = handler(async ({ params, request, env, data }) => {
+export const onRequestPost = handler(async ctx => {
+  const { params, request, env, data } = ctx;
   const id = parseId(params.id), db = env.DB, user = data.user;
   const q = new URL(request.url).searchParams;
   bucket(env);
@@ -26,5 +28,6 @@ export const onRequestPost = handler(async ({ params, request, env, data }) => {
     await discardPhoto(env, item, key);
     throw e;
   }
+  if (!commentId) await taskPhotoEvent(ctx, task);   // კომენტარის ფოტოზე კომენტარი უკვე ეცნობა
   return json({ photo: { id: item.id, name: item.name, w: item.w, h: item.h, commentId, byId: user.id, by: user.name, at: item.at } }, 201);
 });

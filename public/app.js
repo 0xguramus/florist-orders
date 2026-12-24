@@ -1656,6 +1656,7 @@ $('#v-del').onclick = async () => {
 async function doLogout() {
   if (!confirm('გამოხვიდეთ ანგარიშიდან?')) return;
   clearCache();
+  await window.pushOff?.();   // ამ მოწყობილობაზე შეტყობინებებიც წყდება
   try { await fetch('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', credentials: 'same-origin' }); } catch {}
   location.replace('/login');
 }
@@ -1705,7 +1706,7 @@ $('#chpw-form').addEventListener('submit', async e => {
   setBusy(btn, true, 'შენახვა');
   try {
     await api('me/password', { method: 'POST', body: { current: cur, next: n1 } });
-    $('#dlg-chpw').close(); toast('პაროლი შეიცვალა.');
+    $('#dlg-chpw').close(); toast('პაროლი შეიცვალა.'); window.pushRefresh?.();
   } catch (ex) { err.textContent = ex.message; }
   setBusy(btn, false, 'შენახვა');
 });
@@ -2171,6 +2172,8 @@ function ensureShiftsUI() {
     const add = e.target.closest('[data-shadd]'); if (add) openShiftForm(null, { date: add.dataset.date });
   });
 }
+// კონკრეტული დღის კვირა (შეტყობინებიდან); სია თავიდან იტვირთება, რომ ახალი ცვლაც ჩანდეს
+function openShiftDay(date) { ensureShiftsUI(); SH.week = shWeekStart(date); SH.loaded = false; show('shifts'); }
 async function loadShifts(force) {
   ensureShiftsUI();
   if (force) CAL.shifts = {};   // კალენდარიც ახალ ცვლებს აჩვენებს
@@ -2681,7 +2684,7 @@ function markChatRead() {
   const last = CHAT.msgs.reduce((m, x) => Math.max(m, x.id), 0);
   if (last <= CHAT.readId) return;
   CHAT.readId = last;
-  api('chat/read', { method: 'POST', body: { ch, lastId: last } }).catch(() => {});
+  api('chat/read', { method: 'POST', body: { ch, lastId: last } }).then(() => { if (NT.unread) loadNotifs(); }).catch(() => {});   // ზარშიც წაკითხულია
   const L = CHAT.list; if (!L) return;
   const row = L.channels.find(c => c.ch === ch) || L.threads.find(t => t.ch === ch);
   if (row) { row.unread = 0; row.mentions = 0; }
@@ -3076,10 +3079,11 @@ function openAutoForm(r) {
 })();
 
 // ===== შეტყობინებები (ზარი სათაურში) =====
-// სერვერი ქმნის: შემსრულებლად დანიშვნა, ჩატში მოხსენიება, კომენტარი დავალებაზე, გაყიდვის მდგომარეობა.
+// სერვერი ქმნის: ყველა ამბავი ყველას ეცნობება საკუთარი ქმედების გარდა (functions/_lib/notify.js). ტელეფონზე ჩართვა push.js-შია.
 // განახლება: ყოველ წუთში (ხილულ გვერდზე) და გვერდზე დაბრუნებისას.
 const NT = { items: [], more: false, unread: 0, at: 0, loading: false };
-const NT_ICON = { order_assigned: 'i-board', order_status: 'i-board', order_ready: 'i-pin', task_assigned: 'i-list', task_done: 'i-check', task_comment: 'i-chat', mention: 'i-at' };
+const NT_ICON = { order: 'i-list', task: 'i-task', chat: 'i-chat', mention: 'i-at', shift: 'i-users', writeoff: 'i-waste', media: 'i-media', checklist: 'i-check', automation: 'i-bolt' };
+const ntIcon = k => NT_ICON[k] || NT_ICON[String(k).split('_')[0]] || 'i-bell';
 function ntAgo(iso) {
   const d = new Date(iso); if (isNaN(d)) return '';
   const m = Math.round((Date.now() - d) / 60000);
@@ -3091,6 +3095,8 @@ function ntAgo(iso) {
 function updateNotifBadge() {
   const b = $('#notif-badge'); if (!b) return;
   $('#btn-notif').hidden = !NT.unread && !NT.items.length;   // სანამ არაფერია, ზარი ადგილს არ იკავებს
+  try { NT.unread ? navigator.setAppBadge?.(NT.unread) : navigator.clearAppBadge?.(); } catch { /* ეკრანის ხატულის რიცხვი ყველა ბრაუზერს არ აქვს */ }
+  window.pushTidy?.();
   b.hidden = !NT.unread; b.textContent = NT.unread > 99 ? '99+' : String(NT.unread);
   $('#btn-notif').setAttribute('aria-label', NT.unread ? `შეტყობინებები, ${NT.unread} ახალი` : 'შეტყობინებები');
 }
@@ -3112,9 +3118,9 @@ async function loadNotifs(older = false) {
 function renderNotifs() {
   const box = $('#nt-list');
   $('#nt-all').hidden = !NT.unread; $('#nt-more').hidden = !NT.more;
-  if (!NT.items.length) { box.innerHTML = '<p class="meta nt-empty">ახალი არაფერია. აქ გამოჩნდება, როცა დავალებას მოგანდობენ, ჩატში მოგიხსენიებენ ან თქვენს ჩაწერილ გაყიდვას სხვა შეცვლის.</p>'; return; }
+  if (!NT.items.length) { box.innerHTML = '<p class="meta nt-empty">ახალი არაფერია. აქ გამოჩნდება, რასაც დანარჩენები აკეთებენ: გაყიდვები, ჩამოწერები, ცვლები, დავალებები და ჩატი.</p>'; return; }
   box.innerHTML = NT.items.map(n => `<button type="button" class="nt${n.read ? '' : ' new'}" data-nt="${n.id}">
-      <span class="nt-ic"><svg class="ic"><use href="#${NT_ICON[n.kind] || 'i-bell'}"/></svg></span>
+      <span class="nt-ic"><svg class="ic"><use href="#${ntIcon(n.kind)}"/></svg></span>
       <span class="nt-main"><b>${esc(n.title)}</b>${n.body ? `<span class="nt-body">${esc(n.body)}</span>` : ''}<small>${n.actor ? `${esc(n.actor)} · ` : ''}${ntAgo(n.at)}</small></span>
     </button>`).join('');
 }
@@ -3122,7 +3128,7 @@ async function markNotifs(body) {
   try { const r = await api('notifications/read', { method: 'POST', body }); NT.unread = r.unread; updateNotifBadge(); }
   catch (e) { if (e.status !== 401) toast(e.message); }
 }
-// ბმულის გახსნა: 'order:12' | 'task:5' | 'chat:<არხი>@<id>'
+// ბმულის გახსნა: 'order:12' | 'task:5' | 'chat:<არხი>@<id>' | 'shift:<თარიღი>' | 'checklist:<id>' | 'view:<ხედი>'
 function openNotifLink(link) {
   let m;
   if ((m = /^order:(\d+)$/.exec(link))) {
@@ -3134,7 +3140,22 @@ function openNotifLink(link) {
     toast('ეს დავალება ვერ მოიძებნა. შესაძლოა წაშლილია.'); return false;
   }
   if ((m = /^chat:([a-z]+(?::\d+)?)@\d+$/.exec(link))) { openChat(m[1]); return true; }
+  if ((m = /^shift:(\d{4}-\d{2}-\d{2})$/.exec(link))) { openShiftDay(m[1]); return true; }
+  if ((m = /^checklist:(\d+)$/.exec(link))) {
+    if (clRunById(m[1])) { openChecklist(m[1]); return true; }
+    toast('ეს ჩეკლისტი დღევანდელ სიაში აღარ არის.'); return false;
+  }
+  if ((m = /^view:([a-z]+)$/.exec(link))) { show(m[1]); if (m[1] === 'media' && MEDIA.loaded) loadMedia(true); return true; }
   return false;
+}
+// ტელეფონის შეტყობინებაზე დაჭერა: ჯერ ახალი მონაცემები, რომ ახლახან დამატებული გაყიდვაც ვიპოვოთ, მერე გახსნა
+async function openFromPush(link, id) {
+  if (!link) return;
+  $$('dialog[open]').forEach(d => d.close());
+  try { await sync(); } catch { /* ინტერნეტის გარეშე რაც გვაქვს, იმას ვხსნით */ }
+  openNotifLink(link);
+  if (id) await markNotifs({ ids: [id] });
+  loadNotifs();
 }
 $('#btn-notif').onclick = () => { renderNotifs(); $('#dlg-notif').showModal(); loadNotifs(); };
 $('#nt-all').onclick = async () => { NT.items.forEach(n => { n.read = true; }); NT.unread = 0; updateNotifBadge(); renderNotifs(); await markNotifs({ all: true }); };

@@ -21,9 +21,10 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=39">
-<script src="/app.js?v=39" defer></script>
-<script src="/install.js?v=39" defer></script>
+<link rel="stylesheet" href="/style.css?v=40">
+<script src="/app.js?v=40" defer></script>
+<script src="/install.js?v=40" defer></script>
+<script src="/push.js?v=40" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -364,6 +365,7 @@
         <button type="button" data-go="media"><svg class="ic"><use href="#i-media"/></svg><span>ფოტოები და ვიდეოები</span></button>
       </section>
       <section class="more-g">
+        <button type="button" id="btn-push" hidden><svg class="ic"><use href="#i-bell"/></svg><span>შეტყობინებები ტელეფონზე</span><small id="push-state"></small></button>
         <button type="button" id="btn-install"><svg class="ic"><use href="#i-new"/></svg><span>ეკრანზე დაყენება</span></button>
       </section>
       <details class="more-g more-x" id="more-x"><summary>იშვიათად საჭირო<svg class="ic chev"><use href="#i-chev-r"/></svg></summary>
@@ -388,6 +390,17 @@
   </div>
 </dialog>
 
+<!-- შეტყობინებები ტელეფონზე: შიგთავსს push.js ავსებს -->
+<dialog id="dlg-push" aria-labelledby="push-t">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h3 id="push-t" tabindex="-1" autofocus>შეტყობინებები ტელეფონზე</h3>
+      <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div id="push-body"></div>
+  </div>
+</dialog>
+
 <!-- შეტყობინებები (ზარი) -->
 <dialog id="dlg-notif">
   <div class="dlg">
@@ -396,6 +409,7 @@
       <button type="button" class="nt-all" id="nt-all" hidden>ყველა წაკითხულია</button>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
+    <button type="button" class="nt-push" id="nt-push" hidden><svg class="ic"><use href="#i-phone"/></svg><span>ტელეფონზეც მიიღეთ</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
     <div class="nt-list" id="nt-list"></div>
     <button type="button" class="btn ghost full" id="nt-more" hidden>მეტის ჩვენება</button>
   </div>
