@@ -43,7 +43,7 @@ test('unread counts, read marker and order-thread involvement', async () => {
   await t.call(nino, 'POST', '/api/chat/read', { body: { ch: 'all', lastId: 0 } });
   assert.equal((await list(t, nino)).unread, 0);
 
-  // შეკვეთის საუბარი: ანა არ არის ჩართული → წაუკითხავი არ ემატება; შემსრულებელს ემატება
+  // გაყიდვის საუბარი: შეტყობინება ყველასთან მიდის, ამიტომ წაუკითხავიც ყველას ეთვლება
   const id = await order(t, 'new', { assignee: nino.id });
   await send(t, owner, `order:${id}`, 'ბარათი არ დაგავიწყდეთ');
   l = await list(t, nino);
@@ -51,8 +51,9 @@ test('unread counts, read marker and order-thread involvement', async () => {
   assert.equal(th.involved, true);
   assert.equal(th.unread, 1);
   const lf = await list(t, ana);
-  assert.equal(lf.threads.find(x => x.orderId === id).unread, 0);
-  assert.equal(lf.unread, 2); // მხოლოდ „მთელი გუნდის“ ორი; შეკვეთის საუბარი არ ემატება
+  assert.equal(lf.threads.find(x => x.orderId === id).involved, false);
+  assert.equal(lf.threads.find(x => x.orderId === id).unread, 1);
+  assert.equal(lf.unread, 3);
   // დაწერა ჩართავს
   await send(t, ana, `order:${id}`, 'მე დავეხმარები');
   await send(t, owner, `order:${id}`, 'მადლობა');
@@ -135,4 +136,19 @@ test('deleting an order removes its thread and photos; chat authors cannot be de
   assert.equal(t.r2.keys('m/').length, 0);
   await send(t, nino, 'all', 'გამარჯობა');
   assert.equal((await t.call(owner, 'DELETE', `/api/users/${nino.id}`)).status, 409);
+});
+
+test('a photo uploaded after the message was already polled still reaches the others', async () => {
+  const { t, owner, nino } = await setup();
+  const m = (await send(t, owner, 'all', 'ნახეთ', { withPhotos: true })).body.message;
+  const get = q => t.call(nino, 'GET', `/api/chat/messages?ch=all${q}`).then(r => r.body);
+  const first = await get('');
+  assert.deepEqual(first.messages[0].photos, []);
+  assert.equal((await upPhoto(t, owner, m.id)).status, 201);
+  const next = await get(`&after=${m.id}&since=${encodeURIComponent(first.now)}`);
+  assert.equal(next.messages.length, 1);
+  assert.equal(next.messages[0].photos.length, 1);
+  await new Promise(r => setTimeout(r, 1100));
+  const later = await get(`&after=${m.id}&since=${encodeURIComponent((await get('')).now)}`);
+  assert.deepEqual(later.messages, []);   // ერთხელ მოსული აღარ მეორდება
 });
