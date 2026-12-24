@@ -1,8 +1,20 @@
-// FLOWTRACKER service worker. Never touches /api/* or HTML (auth + fresh data always from network).
+// FLOWTRACKER service worker. /api/* ყოველთვის ქსელიდან მოდის: მონაცემები აქ არასოდეს ინახება.
+// მთავარი გვერდის ჩარჩო (HTML) ყველასთვის ერთნაირია და მონაცემებს არ შეიცავს, ამიტომ ტელეფონში ინახება და აპი ქსელის ლოდინის გარეშე იხსნება.
+// ახალი ვერსია: CACHE-ის ნომერი = ?v=N (ტესტი ამოწმებს). install ჯერ ახალ ჩარჩოს და მის ფაილებს ბოლომდე იწერს, მერე ცვლის ძველს;
+// გახსნილ გვერდს install.js გადატვირთავს, როცა ეს არაფერს აფუჭებს. გასვლისას ჩარჩოც იშლება (app.js, clearCache).
 // საცავის ფაილები (/api/media/*) და Range მოთხოვნები არასოდეს იქეშება: ისინი /api/-ში ხვდება და აქ სრულად გამოტოვებულია.
-// Only versioned static assets (?v=N) and fonts are cached.
-const CACHE = 'ft-static-v38';
-self.addEventListener('install', () => self.skipWaiting());
+// Only the shell, versioned static assets (?v=N) and fonts are cached.
+const CACHE = 'ft-static-v45';
+async function saveShell() {
+  const c = await caches.open(CACHE), res = await fetch('/', { cache: 'no-store', credentials: 'same-origin' });
+  if (!res.ok || res.redirected || !/text\/html/.test(res.headers.get('content-type') || '')) return;   // გასულია: შესვლის გვერდს ჩარჩოდ არ ვინახავთ
+  const files = new Set([...(await res.clone().text()).matchAll(/(?:src|href)="(\/[^"]+\?v=\d+|\/fonts\/[^"]+)"/g)].map(m => m[1]));
+  await Promise.all([...files].map(async f => (await c.match(f)) || c.add(f)));   // ჯერ ფაილები, ბოლოს ჩარჩო: ნახევრად ჩაწერილი ვერსია არ გაიხსნება
+  await c.put('/', res);
+}
+self.addEventListener('install', e => e.waitUntil(saveShell().catch(() => {}).then(() => self.skipWaiting())));
+// შესვლის მერე გვერდი გვთხოვს ჩარჩოს შენახვას, თუ ჯერ არ არის
+self.addEventListener('message', e => { if (e.data?.type === 'shell') e.waitUntil(caches.open(CACHE).then(async c => { if (!await c.match('/')) await saveShell(); }).catch(() => {})); });
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())
 ));
@@ -11,8 +23,9 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET' || req.headers.has('range')) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (req.mode === 'navigate' && url.pathname === '/') { e.respondWith(caches.open(CACHE).then(c => c.match('/')).catch(() => null).then(hit => hit || fetch(req))); return; }
   const cacheable = url.pathname.startsWith('/fonts/') || (/\.(js|css)$/.test(url.pathname) && url.searchParams.has('v'));
-  if (!cacheable) return; // HTML/navigation: default network behaviour (redirects to /login still work)
+  if (!cacheable) return; // /login და დანარჩენი: ჩვეულებრივად, ქსელიდან
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(req);
     if (hit) return hit;

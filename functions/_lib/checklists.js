@@ -48,11 +48,13 @@ export function parseTemplate(b) {
 }
 
 // ეგზემპლარების „ზარმაცი“ შექმნა: აქტიური შაბლონები, რომლებიც ამ კვირის დღეს ეხება; დღეში ერთი (UNIQUE). უკვე არსებულს არ ეხება.
-export async function ensureRuns(db, date) {
-  const [t, r] = await db.batch([
-    db.prepare(`SELECT t.id, t.name, t.start_time, t.due_time, t.roles FROM checklist_templates t WHERE t.active = 1 AND instr(t.weekdays, ?) > 0 AND EXISTS (SELECT 1 FROM checklist_items i WHERE i.template_id = t.id)`).bind(String(weekdayOf(date))),
-    db.prepare('SELECT template_id FROM checklist_runs WHERE date = ?').bind(date),
-  ]);
+const runCheckStmts = (db, date) => [
+  db.prepare(`SELECT t.id, t.name, t.start_time, t.due_time, t.roles FROM checklist_templates t WHERE t.active = 1 AND instr(t.weekdays, ?) > 0 AND EXISTS (SELECT 1 FROM checklist_items i WHERE i.template_id = t.id)`).bind(String(weekdayOf(date))),
+  db.prepare('SELECT template_id FROM checklist_runs WHERE date = ?').bind(date),
+];
+export const ensureRuns = async (db, date) => createRuns(db, date, await db.batch(runCheckStmts(db, date)));
+// აბრუნებს true-ს, თუ რამე შეიქმნა
+async function createRuns(db, date, [t, r]) {
   const have = new Set(r.results.map(x => x.template_id));
   const stmts = [];
   for (const tp of t.results) {
@@ -62,6 +64,7 @@ export async function ensureRuns(db, date) {
     stmts.push(db.prepare(`INSERT INTO checklist_run_items (run_id, position, text, photo_required) SELECT r.id, i.position, i.text, i.photo_required FROM checklist_runs r JOIN checklist_items i ON i.template_id = r.template_id WHERE r.template_id = ?1 AND r.date = ?2 AND r.shop = ?3 AND NOT EXISTS (SELECT 1 FROM checklist_run_items x WHERE x.run_id = r.id) ORDER BY i.position`).bind(tp.id, date, SHOP));
   }
   if (stmts.length) await db.batch(stmts);
+  return stmts.length > 0;
 }
 
 const iso = v => v ? String(v).replace(' ', 'T') + 'Z' : null;
@@ -71,12 +74,13 @@ const runOut = (r, items) => ({ id: r.id, templateId: r.template_id ?? null, dat
   items, total: items.length, done: items.filter(i => i.checked).length });
 
 // ეგზემპლარები (პუნქტებითა და ფოტოებით) კონკრეტული წესით: where — SQL r-ზე
-async function loadWhere(db, where, binds) {
-  const [rr, ii, pp] = await db.batch([
-    db.prepare(`SELECT ${RUN_COLS}, COALESCE(t.sort, 99) AS srt FROM checklist_runs r LEFT JOIN checklist_templates t ON t.id = r.template_id WHERE ${where} ORDER BY srt, r.id`).bind(...binds),
-    db.prepare(`SELECT i.id, i.run_id, i.text, i.photo_required, i.checked, i.checked_by, u.name AS by_name, i.checked_at FROM checklist_run_items i JOIN checklist_runs r ON r.id = i.run_id LEFT JOIN users u ON u.id = i.checked_by WHERE ${where} ORDER BY i.run_id, i.position`).bind(...binds),
-    db.prepare(`SELECT cm.item_id, cm.media_id FROM checklist_media cm JOIN checklist_run_items i ON i.id = cm.item_id JOIN checklist_runs r ON r.id = i.run_id WHERE ${where} ORDER BY cm.media_id`).bind(...binds),
-  ]);
+const whereStmts = (db, where, binds) => [
+  db.prepare(`SELECT ${RUN_COLS}, COALESCE(t.sort, 99) AS srt FROM checklist_runs r LEFT JOIN checklist_templates t ON t.id = r.template_id WHERE ${where} ORDER BY srt, r.id`).bind(...binds),
+  db.prepare(`SELECT i.id, i.run_id, i.text, i.photo_required, i.checked, i.checked_by, u.name AS by_name, i.checked_at FROM checklist_run_items i JOIN checklist_runs r ON r.id = i.run_id LEFT JOIN users u ON u.id = i.checked_by WHERE ${where} ORDER BY i.run_id, i.position`).bind(...binds),
+  db.prepare(`SELECT cm.item_id, cm.media_id FROM checklist_media cm JOIN checklist_run_items i ON i.id = cm.item_id JOIN checklist_runs r ON r.id = i.run_id WHERE ${where} ORDER BY cm.media_id`).bind(...binds),
+];
+const loadWhere = async (db, where, binds) => runsFrom(await db.batch(whereStmts(db, where, binds)));
+function runsFrom([rr, ii, pp]) {
   const ph = new Map();
   for (const p of pp.results) (ph.get(p.item_id) || ph.set(p.item_id, []).get(p.item_id)).push(p.media_id);
   const by = new Map(rr.results.map(r => [r.id, []]));
@@ -90,6 +94,13 @@ export const ONE_RUN = `(r.shop = '${SHOP}' OR EXISTS (SELECT 1 FROM checklist_r
 export async function loadDay(db, user, date, create = true) {
   if (create && nearToday(date)) await ensureRuns(db, date);
   return (await loadWhere(db, `r.date = ? AND ${ONE_RUN}`, [date])).filter(x => canSee(user, x.row)).map(x => x.out);
+}
+// იგივე დღევანდელზე, სხვა მოთხოვნებთან ერთად ერთ batch-ში (bootstrap): ჯერ dayStmts, მერე dayFrom. ეგზემპლარის შექმნა დღეში ერთხელ ხდება და მაშინ თავიდან იკითხება
+export const DAY_COUNT = 5;
+export const dayStmts = (db, date) => [...runCheckStmts(db, date), ...whereStmts(db, `r.date = ? AND ${ONE_RUN}`, [date])];
+export async function dayFrom(db, user, date, res) {
+  if (await createRuns(db, date, res.slice(0, 2))) return loadDay(db, user, date, false);
+  return runsFrom(res.slice(2, DAY_COUNT)).filter(x => canSee(user, x.row)).map(x => x.out);
 }
 // ერთი ეგზემპლარი ჟურნალით (ვინ რა დროს მონიშნა/მოხსნა)
 export async function loadRunDetail(db, user, id) {

@@ -63,20 +63,21 @@ export async function getRule(db, id) {
 
 // ერთი შეკვეთის ცვლილების შემდეგ: რომელი აქტიური წესები ერგება და შესრულდეს.
 // prev — ძველი { status } (ახალზე null); next — { id, number, status, assigneeId, dueAt }
-export async function runAutomations(ctx, prev, next) {
+// rules — rulesStmt-ის უკვე წაკითხული პასუხი: ჩაწერასთან ერთად, ერთ batch-ში მოდის და ცარიელზე აღარაფერი კეთდება
+export const rulesStmt = (db, created, status, orderId) => db.prepare(`SELECT a.*, u.name AS user_name, u.active AS user_active FROM automations a LEFT JOIN users u ON u.id = a.user_id
+      WHERE a.active = 1 AND (a.trigger = 'order_created' AND ?1 = 1 OR a.trigger = 'order_status' AND a.status = ?2)
+        AND NOT EXISTS (SELECT 1 FROM automation_fired f WHERE f.automation_id = a.id AND f.order_id = COALESCE(?3, (SELECT MAX(id) FROM orders))) ORDER BY a.id`)
+  .bind(created ? 1 : 0, status, orderId);   // orderId null → ახლად ჩასმული გაყიდვა
+export async function runAutomations(ctx, prev, next, rules) {
   const db = ctx.env.DB;
   const only = (userId, n) => broadcast(ctx, { ...n, audience: u => u.id === userId });   // წესის შეტყობინება ერთ ადამიანს ეხება
   try {
     const created = !prev, statusChanged = prev && prev.status !== next.status;
     if (!created && !statusChanged) return;
-    const { results } = await db.prepare(`SELECT a.*, u.name AS user_name, u.active AS user_active FROM automations a LEFT JOIN users u ON u.id = a.user_id
-      WHERE a.active = 1 AND (a.trigger = 'order_created' AND ?1 = 1 OR a.trigger = 'order_status' AND a.status = ?2)
-        AND NOT EXISTS (SELECT 1 FROM automation_fired f WHERE f.automation_id = a.id AND f.order_id = ?3) ORDER BY a.id`)
-      .bind(created ? 1 : 0, next.status, next.id).all();
     // ახალი შეკვეთა უკვე ნიშნავს სტატუსსაც (მაგ. „ახალი“) — order_status წესი ამ სტატუსზეც ამუშავდება
     let assignee = next.assigneeId ?? null;
     const no = `#${next.number ?? next.id}`;
-    for (const r of results) {
+    for (const r of rules) {
       // ჯერ ვნიშნავთ, რომ შესრულდა (UNIQUE) — ერთდროულ მოთხოვნაში ორჯერ არ შესრულდება
       const mark = await db.prepare('INSERT OR IGNORE INTO automation_fired (automation_id, order_id) VALUES (?, ?)').bind(r.id, next.id).run();
       if (!mark.meta.changes) continue;

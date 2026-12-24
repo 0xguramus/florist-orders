@@ -93,9 +93,9 @@ export function detailSet(d) {
 }
 
 // შემსრულებლად შეიძლება იყოს აქტიური თანამშრომელი (ან უკვე მიბმული, ახლა გათიშული, თუ არ იცვლება) → { id, name } | null
-export async function resolveAssignee(db, id, unchangedFrom) {
+export const assigneeStmt = (db, id) => db.prepare('SELECT id, name, active FROM users WHERE id = ?').bind(id ?? null);
+export function pickAssignee(u, id, unchangedFrom) {
   if (id === null || id === undefined) return null;
-  const u = await db.prepare('SELECT id, name, active FROM users WHERE id = ?').bind(id).first();
   if (!u || (!u.active && id !== unchangedFrom)) throw new HttpError(400, 'ეს თანამშრომელი ვერ მოიძებნა ან გათიშულია.');
   return { id: u.id, name: u.name };
 }

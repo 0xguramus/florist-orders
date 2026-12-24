@@ -49,6 +49,12 @@ npx wrangler pages dev public --d1 DB=florist-local --binding APP_PASSWORD=test 
 ## Performance notes
 - The app opens from the last data cached in `localStorage` (`ft:data:v1`) and revalidates in the background with one `/api/bootstrap` call (one D1 batch). The cache is cleared on logout and on any 401.
 - Saves, edits and deletes update the UI in place (deletes are optimistic and roll back on error). Tab switches render from memory; a background sync runs at most every 30 s (and on returning to the app after 10 s).
+- **The database is far from the phones, so what costs time is each round trip, not the query.** A request should make one trip, a save three (session, read, write):
+  - `functions/_lib/preload.js` lists the SELECTs of the frequent GETs; the middleware sends them in one `batch` with the session check (and, on a fresh isolate, the schema version). Handlers get the results in `data.pre` and run the same statements themselves when it is missing. **Only SELECTs may go there**: they run before the session is confirmed, and are dropped when it is not.
+  - Creating or changing a sale returns the saved sale and the matching automations from the same batch that writes it. Notifications are written and sent in the background (`broadcast`, `waitUntil`).
+  - `tests/speed.test.js` counts the trips.
+- **The page opens from the phone** (`public/sw.js`): the HTML shell is the same for everyone and holds no data, so the service worker keeps it with its assets. `/` needs only a validly signed cookie on the server; a revoked session gets 401 from its first `/api` call and goes to the login page. The shell is dropped on sign-out and on any 401.
+- **Releasing a frontend change**: bump `?v=N` in index.html and login.html **and** `CACHE` in sw.js to the same number (a test checks). The new worker stores the whole new version first and then takes over; an open page reloads itself only when nothing can be lost (`install.js`), otherwise the next opening shows it.
 - `app.js` / `style.css` are requested with `?v=N` and served `immutable` for a year, like the fonts, so **bump `v` in index.html and login.html on every frontend change**. They contain no data and are public so the login page can prefetch them. All data stays behind `/api` auth.
 - Schema migration runs once per isolate and only when `meta.schema_version` differs from `SCHEMA_VERSION` in `functions/_lib/db.js` (bump it when the schema changes).
 

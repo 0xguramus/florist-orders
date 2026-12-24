@@ -27,7 +27,13 @@ const join = (...a) => a.filter(Boolean).join(' · ');
 //   personal: { [userId]: { kind?, title? } } — ვისაც პირადად ეხება, თავის სათაურს ხედავს
 //   audience: (user) => bool — უფლების საზღვარი; merge: იგივე კაცის იგივე ამბავი MERGE_MIN წუთში და ჯერ წაუკითხავი აღარ მეორდება
 // შეცდომა მთავარ ქმედებას არ აფუჭებს (გაყიდვა/დავალება უკვე შენახულია).
-export async function broadcast(ctx, n) {
+// ფონზე მუშაობს (waitUntil): ჩაწერის პასუხი შეტყობინებების შექმნასა და გაგზავნას არ ელოდება.
+export function broadcast(ctx, n) {
+  const job = tell(ctx, n);
+  if (ctx.waitUntil) { ctx.waitUntil(job); return Promise.resolve(); }
+  return job;
+}
+async function tell(ctx, n) {
   try {
     const db = ctx.env.DB, actor = ctx.data.user;
     const { results } = await db.prepare(`SELECT id, role FROM users WHERE active = 1 AND id != ?`).bind(actor.id).all();
@@ -46,8 +52,7 @@ export async function broadcast(ctx, n) {
     ]);
     const unread = new Map(ins.at(-1).results.map(r => [r.user_id, r.n]));
     msgs.forEach((m, i) => { m.id = ins[i].results[0].id; m.unread = unread.get(m.userId) ?? 1; m.body = body ? `${actor.name}: ${body}` : actor.name; });
-    const job = sendPush(ctx.env, new URL(ctx.request.url).origin, msgs).catch(e => console.error('push failed', e));
-    if (ctx.waitUntil) ctx.waitUntil(job); else await job;   // პასუხს არ აყოვნებს
+    await sendPush(ctx.env, new URL(ctx.request.url).origin, msgs).catch(e => console.error('push failed', e));
   } catch (e) { console.error('notify failed', e); }
 }
 const personal = (...pairs) => Object.fromEntries(pairs.filter(p => p && p[0] != null));
@@ -152,4 +157,18 @@ export const orderNotifDeleteStmt = (db, id) => db.prepare(`DELETE FROM notifica
 export const taskNotifDeleteStmt = (db, id) => db.prepare(`DELETE FROM notifications WHERE link = ?`).bind(`task:${id}`);
 
 const iso = v => v ? String(v).replace(' ', 'T') + 'Z' : null;
+const ALIVE = `(n.created_at >= datetime('now', '-${KEEP_ANY_DAYS} days') AND (n.read_at IS NULL OR n.created_at >= datetime('now', '-${KEEP_READ_DAYS} days')))`;
+export const notifStmts = (db, uid, before = null) => [
+  db.prepare(`SELECT n.id, n.kind, n.title, n.body, n.link, n.created_at, n.read_at, a.name AS actor_name FROM notifications n LEFT JOIN users a ON a.id = n.actor_id
+    WHERE n.user_id = ? AND (? IS NULL OR n.id < ?) AND ${ALIVE} ORDER BY n.id DESC LIMIT ?`).bind(uid, before, before, NOTIF_PAGE + 1),
+  db.prepare(`SELECT COUNT(*) AS n FROM notifications n WHERE n.user_id = ? AND n.read_at IS NULL AND ${ALIVE}`).bind(uid),
+];
+// ვადაგასულების წაშლა: ერთ კაცზე არაუმეტეს საათში ერთხელ, პასუხს არ აყოვნებს
+const cleaned = new Map();
+export function notifCleanup(db, uid, now = Date.now()) {
+  if (now - (cleaned.get(uid) || 0) < 3600e3) return null;
+  cleaned.set(uid, now);
+  return db.prepare(`DELETE FROM notifications AS n WHERE n.user_id = ? AND NOT ${ALIVE}`).bind(uid).run().catch(e => { cleaned.delete(uid); console.error('notif cleanup', e); });
+}
+export const _resetCleanup = () => cleaned.clear();   // ტესტებისთვის
 export const notifOut = r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, link: r.link, actor: r.actor_name ?? null, at: iso(r.created_at), read: r.read_at != null });

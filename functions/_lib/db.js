@@ -144,6 +144,10 @@ async function seedShiftPresets(db) {
 export const SCHEMA_VERSION = '17';
 
 let ready = null; // per-isolate memo
+// ვერსიის შემოწმება სხვა მოთხოვნასთან ერთად, ერთ batch-ში (იხ. _middleware.js), რომ ბაზამდე ცალკე გზა არ დასჭირდეს
+export const schemaKnown = () => !!ready;
+export const schemaVersionStmt = db => db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`);
+export function noteSchema(version) { if (version === SCHEMA_VERSION && !ready) ready = Promise.resolve(); return !!ready; }
 export function ensureSchema(env) {
   if (!env.DB) throw new HttpError(500, 'ბაზა არ არის მიერთებული (D1 binding „DB“).');
   if (!ready) {
@@ -263,24 +267,20 @@ export const stamp = (user, created) => created
   ? { cb: user.id, cbn: user.name, ub: null, ubn: null }
   : { ub: user.id, ubn: user.name };
 
-export async function loadOrders(db, where = '', binds = []) {
-  const { results } = await db.prepare(`${ORDER_SELECT} ${where} ORDER BY o.date DESC, o.number DESC, o.id DESC`).bind(...binds).all();
-  const orders = results.map(orderOut);
-  if (!orders.length) return [];
-  const ids = orders.map(o => o.id);
-  const items = [];
-  for (let i = 0; i < ids.length; i += 90) { // stay under D1's bound-parameter limit
-    const chunk = ids.slice(i, i + 90);
-    const { results } = await db.prepare(`SELECT order_id, flower_id, flower_name, qty FROM order_items WHERE order_id IN (${chunk.map(() => '?').join(',')}) ORDER BY id`).bind(...chunk).all();
-    items.push(...results);
-  }
-  const byOrder = new Map(orders.map(o => [o.id, (o.items = [], o)]));
-  for (const it of items) byOrder.get(it.order_id)?.items.push({ flowerId: it.flower_id, name: it.flower_name, qty: it.qty });
+// ორივე SELECT ერთ batch-ში მიდის. where იყენებს მხოლოდ o-ს (orders) სვეტებს
+export const orderStmts = (db, where = '', binds = []) => [
+  db.prepare(`${ORDER_SELECT} ${where} ORDER BY o.date DESC, o.number DESC, o.id DESC`).bind(...binds),
+  db.prepare(`SELECT order_id, flower_id, flower_name, qty FROM order_items ${where && `WHERE order_id IN (SELECT o.id FROM orders o ${where})`} ORDER BY id`).bind(...binds),
+];
+export function ordersFrom([orderRes, itemRes]) {
+  const orders = orderRes.results.map(orderOut), byOrder = new Map(orders.map(o => [o.id, (o.items = [], o)]));
+  for (const it of itemRes.results) byOrder.get(it.order_id)?.items.push({ flowerId: it.flower_id, name: it.flower_name, qty: it.qty });
   return orders;
 }
+export const loadOrders = async (db, where, binds) => ordersFrom(await db.batch(orderStmts(db, where, binds)));
 
-// Validates an order payload; resolves flower names from the DB.
-export async function validateOrder(db, body) {
+// Validates an order payload. Flower names come from the DB later: nameItems(o.items, rows of flowersStmt)
+export function parseOrder(body) {
   // Number is optional: empty/missing → NULL (several orders may have no number).
   const raw = body?.number;
   let number = null;
@@ -296,7 +296,7 @@ export async function validateOrder(db, body) {
     if (!Number.isFinite(price) || price < 0) throw new HttpError(400, 'ფასი არასწორია.');
   }
   const note = String(body?.note ?? '').trim().slice(0, 500);
-  const items = await validItems(db, body?.items, 'ძალიან ბევრი ყვავილია ერთ გაყიდვაში.');
+  const items = parseItems(body?.items, 'ძალიან ბევრი ყვავილია ერთ გაყიდვაში.');
   return { number, date, price, note, items };
 }
 
@@ -307,7 +307,7 @@ export function validDate(v) {
 }
 
 // Validates [{flowerId, qty}], merges duplicates, resolves names from the DB.
-export async function validItems(db, rawItems, tooMany = 'ძალიან ბევრი ყვავილია ერთ ჩანაწერში.') {
+export function parseItems(rawItems, tooMany = 'ძალიან ბევრი ყვავილია ერთ ჩანაწერში.') {
   const raw = Array.isArray(rawItems) ? rawItems : [];
   const merged = new Map();
   for (const it of raw) {
@@ -317,13 +317,17 @@ export async function validItems(db, rawItems, tooMany = 'ძალიან ბ
   }
   if (!merged.size) throw new HttpError(400, 'დაამატეთ ერთი ყვავილი მაინც.');
   if (merged.size > 90) throw new HttpError(400, tooMany);
-  const fids = [...merged.keys()];
-  const { results } = await db.prepare(`SELECT id, name FROM flowers WHERE id IN (${fids.map(() => '?').join(',')})`).bind(...fids).all();
-  const names = new Map(results.map(r => [r.id, r.name]));
-  const missing = fids.filter(id => !names.has(id));
-  if (missing.length) throw new HttpError(400, 'ერთ-ერთი ყვავილი სიაში აღარ არსებობს. განაახლეთ გვერდი.');
-  const items = fids.map(id => ({ flowerId: id, name: names.get(id), qty: merged.get(id) }));
-  return items;
+  return [...merged].map(([flowerId, qty]) => ({ flowerId, qty }));
+}
+export const flowersStmt = (db, items) => db.prepare(`SELECT id, name FROM flowers WHERE id IN (${items.map(() => '?').join(',')})`).bind(...items.map(i => i.flowerId));
+export function nameItems(items, rows) {
+  const names = new Map(rows.map(r => [r.id, r.name]));
+  if (items.some(i => !names.has(i.flowerId))) throw new HttpError(400, 'ერთ-ერთი ყვავილი სიაში აღარ არსებობს. განაახლეთ გვერდი.');
+  return items.map(i => ({ flowerId: i.flowerId, name: names.get(i.flowerId), qty: i.qty }));
+}
+async function validItems(db, rawItems) {
+  const items = parseItems(rawItems);
+  return nameItems(items, (await flowersStmt(db, items).all()).results);
 }
 
 export const WRITE_OFF_REASONS = ['dried', 'damaged', 'other'];
@@ -363,17 +367,17 @@ export function cleanName(v) {
 }
 
 // Everything the app needs, in ONE D1 round trip.
-export async function loadAll(db) {
-  const res = await db.batch([
-    db.prepare('SELECT id, name, stock_id FROM flowers WHERE active = 1 ORDER BY id'),
-    db.prepare(`${ORDER_SELECT} ORDER BY o.date DESC, o.number DESC, o.id DESC`),
-    db.prepare('SELECT order_id, flower_id, flower_name, qty FROM order_items ORDER BY id'),
-    db.prepare(`${WRITEOFF_SELECT} ORDER BY o.date DESC, o.id DESC`),
-    db.prepare('SELECT write_off_id, flower_id, flower_name, qty FROM write_off_items ORDER BY id'),
-    db.prepare(`${TASK_SELECT} ${TASK_RECENT} ORDER BY t.id DESC`),
-    db.prepare('SELECT id, name, role FROM users WHERE active = 1 ORDER BY name'),   // შემსრულებლის არჩევა და ავატარები
-  ]);
-  const [fl, or, oi, wo, wi, tk, team] = res;
+export const ALL_COUNT = 7;
+export const allStmts = db => [
+  db.prepare('SELECT id, name, stock_id FROM flowers WHERE active = 1 ORDER BY id'),
+  db.prepare(`${ORDER_SELECT} ORDER BY o.date DESC, o.number DESC, o.id DESC`),
+  db.prepare('SELECT order_id, flower_id, flower_name, qty FROM order_items ORDER BY id'),
+  db.prepare(`${WRITEOFF_SELECT} ORDER BY o.date DESC, o.id DESC`),
+  db.prepare('SELECT write_off_id, flower_id, flower_name, qty FROM write_off_items ORDER BY id'),
+  db.prepare(`${TASK_SELECT} ${TASK_RECENT} ORDER BY t.id DESC`),
+  db.prepare('SELECT id, name, role FROM users WHERE active = 1 ORDER BY name'),   // შემსრულებლის არჩევა და ავატარები
+];
+export function allFrom([fl, or, oi, wo, wi, tk, team]) {
   const attach = (rows, items, key) => {
     const by = new Map(rows.map(r => [r.id, (r.items = [], r)]));
     for (const it of items) by.get(it[key])?.items.push({ flowerId: it.flower_id, name: it.flower_name, qty: it.qty });
