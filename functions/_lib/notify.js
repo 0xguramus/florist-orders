@@ -25,6 +25,7 @@ const join = (...a) => a.filter(Boolean).join(' · ');
 
 // ყველა აქტიურ თანამშრომელს მომქმედის გარდა. n — { kind, title, body?, link }
 //   personal: { [userId]: { kind?, title? } } — ვისაც პირადად ეხება, თავის სათაურს ხედავს
+//   pushTitle: ტელეფონზე ამ სათაურით მიდის და ტექსტს სახელი წინ აღარ ეწერება (ჩატი: სათაურში უკვე გამგზავნია)
 //   audience: (user) => bool — უფლების საზღვარი; merge: იგივე კაცის იგივე ამბავი MERGE_MIN წუთში და ჯერ წაუკითხავი აღარ მეორდება
 // შეცდომა მთავარ ქმედებას არ აფუჭებს (გაყიდვა/დავალება უკვე შენახულია).
 // ფონზე მუშაობს (waitUntil): ჩაწერის პასუხი შეტყობინებების შექმნასა და გაგზავნას არ ელოდება.
@@ -51,7 +52,7 @@ async function tell(ctx, n) {
       db.prepare('SELECT user_id, COUNT(*) AS n FROM notifications WHERE read_at IS NULL GROUP BY user_id'),
     ]);
     const unread = new Map(ins.at(-1).results.map(r => [r.user_id, r.n]));
-    msgs.forEach((m, i) => { m.id = ins[i].results[0].id; m.unread = unread.get(m.userId) ?? 1; m.body = body ? `${actor.name}: ${body}` : actor.name; });
+    msgs.forEach((m, i) => { m.id = ins[i].results[0].id; m.unread = unread.get(m.userId) ?? 1; if (n.pushTitle) m.title = snippet(n.pushTitle, 160); else m.body = body ? `${actor.name}: ${body}` : actor.name; });
     await sendPush(ctx.env, new URL(ctx.request.url).origin, msgs).catch(e => console.error('push failed', e));
   } catch (e) { console.error('notify failed', e); }
 }
@@ -106,9 +107,12 @@ export const taskPhotoEvent = (ctx, task) => broadcast(ctx, { kind: 'task_photo'
 
 /* ---------- ჩატი ---------- */
 export const chatLink = (ch, msgId) => `chat:${ch}@${msgId}`;
+// ტელეფონზე ისე ჩანს, როგორც ჩვეულებრივი მესიჯი: სათაურში გამგზავნი, ქვემოთ მხოლოდ მისი ტექსტი. გაყიდვის საუბარში სათაურს გაყიდვაც ემატება
+// (ნომრის გარეშე — თარიღით, როგორც აპში). ზარში სათაური ძველებურად ამბავს ასახელებს, სახელი კი ტექსტის ქვეშ წერია.
 export function chatEvent(ctx, info, msgId, mentionIds, body) {
-  const where = info.kind === 'order' ? `გაყიდვა${saleNo(info.order)}` : CHANNEL_NAMES[info.ch];
-  return broadcast(ctx, { kind: 'chat', title: `ჩატი: ${where}`, body: body || '📷 ფოტო', link: chatLink(info.ch, msgId),
+  const sale = info.kind === 'order', o = info.order, name = ctx.data.user.name;
+  const where = sale ? (o.number != null ? `გაყიდვა${saleNo(o)}` : `გაყიდვა, ${day(o.date)}`) : CHANNEL_NAMES[info.ch];
+  return broadcast(ctx, { kind: 'chat', title: `ჩატი: ${where}`, body: body || '📷 ფოტო', link: chatLink(info.ch, msgId), pushTitle: sale ? `${name} · ${where}` : name,
     personal: personal(...mentionIds.map(id => [id, { kind: 'mention', title: `მოგიხსენიეს: ${where}` }])) });
 }
 // გული: მხოლოდ შეტყობინების ავტორს. ტექსტი ბრჭყალებშია, რადგან ტელეფონზე წინ გულის დამდების სახელი ეწერება
