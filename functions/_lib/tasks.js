@@ -59,12 +59,12 @@ export function parseTask(b) {
   return out;
 }
 
-// შემსრულებელი: აქტიური თანამშრომელი (ან უკვე მიბმული და უცვლელი) → { id, name } | null
+// შემსრულებელი: აქტიური თანამშრომელი (ან უკვე მიბმული და უცვლელი) → { id, name, role } | null
 export async function resolveTaskAssignee(db, id, unchangedFrom) {
   if (id === null || id === undefined) return null;
-  const u = await db.prepare('SELECT id, name, active FROM users WHERE id = ?').bind(id).first();
+  const u = await db.prepare('SELECT id, name, role, active FROM users WHERE id = ?').bind(id).first();
   if (!u || (!u.active && id !== unchangedFrom)) throw new HttpError(400, 'ეს თანამშრომელი ვერ მოიძებნა ან გათიშულია.');
-  return { id: u.id, name: u.name };
+  return { id: u.id, name: u.name, role: u.role };
 }
 
 // დაკავშირებული გაყიდვა უნდა არსებობდეს

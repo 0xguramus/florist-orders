@@ -9,17 +9,15 @@ export const onRequestGet = handler(async ({ request, env }) => {
   return json({ tasks: results.map(taskOut) });
 });
 
-// POST /api/tasks — მფლობელი: ნებისმიერი შემსრულებელი (ან არავინ = ნებისმიერი). ფლორისტი: მხოლოდ საკუთარი თავისთვის.
+// POST /api/tasks — მფლობელი: ნებისმიერი შემსრულებელი (ან არავინ = ნებისმიერი). ფლორისტი: საკუთარი თავისთვის ან მფლობელისთვის.
 export const onRequestPost = handler(async ({ request, env, data }) => {
   const db = env.DB, user = data.user;
   const x = parseTask(await readJson(request));
   const title = cleanTitle(x.title);
   let assigneeId = x.assigneeId;
-  if (!isMgr(user)) {
-    if (assigneeId !== undefined && assigneeId !== user.id) throw forbidden('დავალებას მხოლოდ საკუთარი თავისთვის შექმნით. სხვას მფლობელი მიაბამს.');
-    assigneeId = user.id;
-  } else if (assigneeId === undefined) assigneeId = null;
+  if (assigneeId === undefined) assigneeId = isMgr(user) ? null : user.id;
   const asg = await resolveTaskAssignee(db, assigneeId, null);
+  if (!isMgr(user) && asg?.id !== user.id && asg?.role !== 'owner') throw forbidden('დავალება შეგიძლიათ მისცეთ საკუთარ თავს ან მფლობელს. სხვას მფლობელი მიაბამს.');
   await checkOrderLink(db, x.orderId ?? null, null);
   const row = await db.prepare(`INSERT INTO tasks (title, description, assignee_id, due_at, priority, status, photo_required, order_id, created_by) VALUES (?, ?, ?, ?, ?, 'todo', ?, ?, ?) RETURNING id`)
     .bind(title, x.description ?? '', asg?.id ?? null, x.dueAt ?? null, x.priority ?? 'normal', x.photoRequired ?? 0, x.orderId ?? null, user.id).first();

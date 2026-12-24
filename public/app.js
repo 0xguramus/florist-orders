@@ -1206,7 +1206,11 @@ function openTaskForm(t, pre = {}) {
     asg.innerHTML = `<option value="">ნებისმიერი</option>${list}${extra}`;
     asg.value = t ? (t.assigneeId == null ? '' : String(t.assigneeId)) : (TF.who === 'mine' ? String(ME.id) : '');
     asg.disabled = false;
-  } else { asg.innerHTML = `<option value="${ME.id}">მე (${esc(ME.name)})</option>`; asg.value = String(ME.id); asg.disabled = true; }
+  } else {                                                       // ფლორისტი: ახალ დავალებას თავის თავს ან მფლობელს აძლევს; რედაქტირებისას შემსრულებელი არ იცვლება
+    const owners = t ? [] : db.team.filter(m => m.role === 'owner');
+    asg.innerHTML = `<option value="${ME.id}">მე (${esc(ME.name)})</option>` + owners.map(m => `<option value="${m.id}">${esc(m.name)} · ${ROLE_KA.owner}</option>`).join('');
+    asg.value = String(ME.id); asg.disabled = !owners.length;
+  }
   const ord = $('#tfm-order'), cur = t?.orderId;
   const list = db.orders.filter(o => !isFinal(o.status)).concat(db.orders.filter(o => isFinal(o.status)).sort(byDayDesc).slice(0, 30));
   if (cur && !list.some(o => sameId(o.id, cur))) { const o = db.orders.find(x => sameId(x.id, cur)); if (o) list.push(o); }
@@ -1222,13 +1226,13 @@ $('#task-form').addEventListener('submit', async e => {
   if (!title) { err.textContent = 'ჩაწერეთ დავალების სათაური.'; $('#tfm-title').focus(); return; }
   const body = { title, description: $('#tfm-desc').value.trim(), dueAt: fromLocalInput($('#tfm-due').value), priority: $('#tfm-prio').value,
     photoRequired: $('#tfm-photo').checked, orderId: $('#tfm-order').value ? Number($('#tfm-order').value) : null };
-  if (isOwner()) body.assigneeId = $('#tfm-asg').value ? Number($('#tfm-asg').value) : null;
+  if (isOwner() || !editingTask) body.assigneeId = $('#tfm-asg').value ? Number($('#tfm-asg').value) : null;
   const btn = $('#tfm-save'); btn.disabled = true; err.textContent = '';
   try {
     const { task } = await api(editingTask ? `tasks/${editingTask.id}` : 'tasks', { method: editingTask ? 'PUT' : 'POST', body });
     replaceTask(task); $('#dlg-taskform').close(); refreshTaskViews();
     if (editingTask && document.body.dataset.view === 'tasks') { /* სია უკვე განახლდა */ }
-    toast(editingTask ? 'დავალება განახლდა.' : 'დავალება დაემატა.');
+    toast(editingTask ? 'დავალება განახლდა.' : !isOwner() && task.assigneeId !== ME.id ? `დავალება დაემატა. შემსრულებელი: ${task.assigneeName}.` : 'დავალება დაემატა.');
     if (!editingTask) $('#tq-title').value = '';
   } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
 });
