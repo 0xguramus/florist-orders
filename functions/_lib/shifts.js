@@ -1,5 +1,5 @@
 // ცვლების განრიგი: ვალიდაცია, კვირის ანგარიში (ორშაბათი–კვირა, თბილისის დროით), გადაფარვის შემოწმება.
-import { HttpError } from './db.js';
+import { HttpError, forbidden } from './db.js';
 import { SHOP } from './shop.js';
 import { isDate, dayShift, weekdayOf, tbilisiToday, dayDiff } from './checklists.js';
 
@@ -70,6 +70,11 @@ export async function findOverlaps(db, { userId, date, start, end, excludeId = 0
   const { results } = await db.prepare(`${SEL} WHERE s.user_id = ? AND s.date = ? AND s.id != ? AND s.start_time < ? AND ? < s.end_time ORDER BY s.start_time`)
     .bind(userId, date, excludeId, end, start).all();
   return results.map(shiftOut);
+}
+
+// ფლორისტი (scope = 'own') მხოლოდ საკუთარ ცვლას მართავს: ვისია ცვლა (user_id), და არა ვინ ჩაწერა
+export function requireOwnShift(data, userId) {
+  if (data.scope !== 'any' && userId !== data.user.id) throw forbidden('სხვისი ცვლის ჩაწერა ან შეცვლა მხოლოდ მფლობელს შეუძლია.');
 }
 
 export async function requireUser(db, id, { mustBeActive = true } = {}) {

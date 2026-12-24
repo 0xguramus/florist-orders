@@ -1,13 +1,14 @@
 // Role-based access, enforced on the server for EVERY /api request (functions/_middleware.js calls authorize()).
 // Deny by default: a method + path that matches no rule is refused for all roles.
 //
-//   'any' — allowed on any record        'own' — allowed only on records the user created (handler checks created_by)
+//   'any' — allowed on any record        'own' — allowed only on the user's own records (handler checks: created_by; for shifts, whose shift it is)
 //   missing role → 403
 //
 //   owner   everything, including staff management (/api/users)
 //   florist sales, write-offs, media; add flowers; delete only records they created themselves
 //   tasks   everyone sees all tasks and comments; owner creates/assigns/edits/deletes anything; florist creates for themselves or for the owner, changes status of their own or unassigned tasks, deletes only their own
 //   checklists  florists see and tick the ones meant for florists; the owner sees all and manages templates and history
+//   shifts  everyone sees the schedule; florist adds, edits and deletes only their own shifts; owner manages everyone's, plus copy-week and presets
 //   chat    everyone
 //   notifications  everyone, own only (handlers filter by user_id)
 //   activity, automations, dashboard   owner
@@ -16,7 +17,8 @@ export const ROLES = ['owner', 'florist'];
 
 const ALL = { owner: 'any', florist: 'any' };
 const OWNER = { owner: 'any' };
-const DEL = { owner: 'any', florist: 'own' };         // delete: a florist only their own
+const OWN = { owner: 'any', florist: 'own' };
+const DEL = OWN;                                      // delete: a florist only their own
 
 const RULES = [
   ['GET', /^\/api\/me$/, ALL],
@@ -88,17 +90,17 @@ const RULES = [
   // დღის მიმოხილვა — მხოლოდ მფლობელი
   ['GET', /^\/api\/dashboard$/, OWNER],
 
-  // ცვლები: ყველა ხედავს მთელ განრიგს; შექმნა/შეცვლა/წაშლა და მზა ცვლები — მხოლოდ მფლობელი
+  // ცვლები: ყველა ხედავს მთელ განრიგს; ფლორისტი მხოლოდ საკუთარ ცვლას წერს, ცვლის და შლის (handler ამოწმებს user_id-ს); კვირის კოპირება და მზა ცვლები — მხოლოდ მფლობელი
   ['GET', /^\/api\/shifts$/, ALL],
-  ['POST', /^\/api\/shifts$/, OWNER],
-  ['POST', /^\/api\/shifts\/repeat$/, OWNER],
+  ['POST', /^\/api\/shifts$/, OWN],
+  ['POST', /^\/api\/shifts\/repeat$/, OWN],
   ['POST', /^\/api\/shifts\/copy-week$/, OWNER],
   ['GET', /^\/api\/shifts\/presets$/, ALL],
   ['POST', /^\/api\/shifts\/presets$/, OWNER],
   ['PUT', /^\/api\/shifts\/presets\/[^/]+$/, OWNER],
   ['DELETE', /^\/api\/shifts\/presets\/[^/]+$/, OWNER],
-  ['PUT', /^\/api\/shifts\/[^/]+$/, OWNER],
-  ['DELETE', /^\/api\/shifts\/[^/]+$/, OWNER],
+  ['PUT', /^\/api\/shifts\/[^/]+$/, OWN],
+  ['DELETE', /^\/api\/shifts\/[^/]+$/, OWN],
 
   ['GET', /^\/api\/writeoffs(\/[^/]+)?$/, ALL],
   ['POST', /^\/api\/writeoffs$/, ALL],
