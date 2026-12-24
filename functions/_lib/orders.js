@@ -108,7 +108,7 @@ export function checkOrderRights(user, cur, next) {
   if (role === 'florist') {
     const was = cur ? cur.assignee_id ?? null : null, now = next.assigneeId ?? null;
     if (now !== was && now !== user.id && !(now === null && was === user.id)) {
-      throw forbidden('შემსრულებლად მხოლოდ საკუთარი თავის დანიშვნა შეგიძლიათ. სხვას მფლობელი მიაბამს.');
+      throw forbidden('შემსრულებლად მხოლოდ საკუთარი თავის დანიშვნა შეგიძლიათ. სხვას Boss მიაბამს.');
     }
     return;
   }

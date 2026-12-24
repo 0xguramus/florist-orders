@@ -1,5 +1,6 @@
 // ფლორისტი ახალ დავალებას საკუთარ თავს ან მფლობელს აძლევს; სხვა უფლებები უცვლელია.
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { makeApp } from './helpers/app.js';
 
@@ -43,4 +44,12 @@ test('everything else a florist could not do stays refused', async () => {
   assert.equal((await t.call(florist, 'PATCH', `/api/tasks/${given.id}`, { body: { status: 'done' } })).status, 403);
   assert.equal((await t.call(other, 'DELETE', `/api/tasks/${given.id}`)).status, 403);
   assert.equal((await t.call(florist, 'DELETE', `/api/tasks/${given.id}`)).status, 200);
+});
+
+test('people see „Boss“, never the old word: account name, refusals and the app\'s own texts', async () => {
+  const { t, owner, florist, other, add } = await setup();
+  assert.equal((await t.call(owner, 'GET', '/api/me')).body.me.name, 'Boss');
+  assert.match((await add(florist, { assigneeId: other.id })).body.error, /Boss-ს/);
+  const strip = s => s.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '').replace(/(^|\s)\/\/.*$/gm, '');
+  for (const f of ['app.js', 'index.html', 'login.html', 'install.js']) assert.doesNotMatch(strip(readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8')), /მფლობელ/, f);
 });

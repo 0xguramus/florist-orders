@@ -20,8 +20,8 @@ export const onRequestDelete = handler(async ({ params, env, data }) => {
   const row = await db.prepare(LINKED).bind(id, mid).first();
   if (!row) throw gone();
   if (!isMgr(user)) {
-    if (row.created_by !== user.id) throw forbidden('სხვის ატვირთულ ფოტოს მხოლოდ მფლობელი წაშლის.');
-    if (task.status === 'done') throw forbidden('შესრულებული დავალების ფოტოს წაშლა მხოლოდ მფლობელს შეუძლია.');
+    if (row.created_by !== user.id) throw forbidden('სხვის ატვირთულ ფოტოს მხოლოდ Boss წაშლის.');
+    if (task.status === 'done') throw forbidden('შესრულებული დავალების ფოტოს წაშლა მხოლოდ Boss-ს შეუძლია.');
   }
   await dropPhotos(env, db, 'task_id = ? AND media_id = ?', [id, mid]);
   return json({ ok: true });
