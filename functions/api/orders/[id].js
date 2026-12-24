@@ -1,6 +1,6 @@
 import { handler, json, readJson, parseId, loadOrders, validateOrder, isUniqueNumberError, duplicateNumber, requireDeleteRight, HttpError } from '../../_lib/db.js';
 import { chatCleanupForOrder } from '../../_lib/chat.js';
-import { orderEvents, orderNotifDeleteStmt } from '../../_lib/notify.js';
+import { orderEvents, orderDeleted, orderNotifDeleteStmt } from '../../_lib/notify.js';
 import { runAutomations } from '../../_lib/automations.js';
 import { tbilisiToday } from '../../_lib/checklists.js';
 import { parseExtras, checkOrderRights, resolveAssignee, diffOrder, historyStmts, parseDetails, checkWindow, detailSet } from '../../_lib/orders.js';
@@ -12,7 +12,8 @@ const nextOf = (cur, x) => ({
   assigneeId: x.assigneeId !== undefined ? x.assigneeId : cur.assignee_id,
   dueAt: x.dueAt !== undefined ? x.dueAt : cur.due_at,
 });
-// შეტყობინებებისთვის: ძველი და ახალი მდგომარეობა
+const one = async (db, id) => (await loadOrders(db, 'WHERE o.id = ?', [id]))[0];   // შეტყობინებისთვის: ჩანაწერი ცვლილებამდე და მერე
+// ავტომატიზაციებისთვის: ძველი და ახალი მდგომარეობა
 const prevOf = cur => ({ status: cur.status, assigneeId: cur.assignee_id });
 const evNext = (id, cur, next, d, number) => ({ id, number: number ?? cur.number, status: next.status, assigneeId: next.assigneeId ?? null,
   delivery: d.delivery !== undefined ? d.delivery : cur.delivery, address: d.address !== undefined ? d.address : cur.address, createdBy: cur.created_by, dueAt: next.dueAt ?? null });
@@ -29,12 +30,14 @@ export const onRequestGet = handler(async ({ params, env }) => {
 });
 
 // PUT /api/orders/:id — replace order fields and items (status / assigneeId / dueAt: only the ones present in the body change)
-export const onRequestPut = handler(async ({ params, request, env, data }) => {
+export const onRequestPut = handler(async ctx => {
+  const { params, request, env, data } = ctx;
   const id = parseId(params.id), db = env.DB, user = data.user;
   const body = await readJson(request);
   const o = await validateOrder(db, body), x = parseExtras(body), d = parseDetails(body);
   const cur = await db.prepare(CUR).bind(id).first();
   if (!cur) throw notFound();
+  const before = await one(db, id);
   const next = { ...nextOf(cur, x), paid: d.paid };
   checkOrderRights(user, cur, next);
   settleWindow(cur, next, d);
@@ -57,15 +60,17 @@ export const onRequestPut = handler(async ({ params, request, env, data }) => {
   }
   if (!res[0].meta.changes) throw notFound();
   const ev = evNext(id, cur, next, d, o.number);
-  await orderEvents(db, user, prevOf(cur), ev);
-  await runAutomations(db, user, prevOf(cur), ev);
+  const saved = await one(db, id);
+  if (before && saved) await orderEvents(ctx, before, saved);
+  await runAutomations(ctx, prevOf(cur), ev);
   const [order] = await loadOrders(db, 'WHERE o.id = ?', [id]);
   if (!order) throw notFound();
   return json({ order });
 });
 
 // PATCH /api/orders/:id {status?, assigneeId?, dueAt?, paid?} — სწრაფი ცვლილება (მაგ. „გაყიდულია“)
-export const onRequestPatch = handler(async ({ params, request, env, data }) => {
+export const onRequestPatch = handler(async ctx => {
+  const { params, request, env, data } = ctx;
   const id = parseId(params.id), db = env.DB, user = data.user;
   const body = await readJson(request);
   const x = parseExtras(body), d = parseDetails(body);
@@ -73,6 +78,7 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
   if (!Object.keys(x).length && d.paid === undefined) throw new HttpError(400, 'არაფერია შესაცვლელი.');
   const cur = await db.prepare(CUR).bind(id).first();
   if (!cur) throw notFound();
+  const before = await one(db, id);
   const next = { ...nextOf(cur, x), paid: d.paid };
   checkOrderRights(user, cur, next);
   settleWindow(cur, next, d);
@@ -87,8 +93,9 @@ export const onRequestPatch = handler(async ({ params, request, env, data }) => 
       ...historyStmts(db, id, user.id, changes),
     ]);
     const ev = evNext(id, cur, next, d);
-    await orderEvents(db, user, prevOf(cur), ev);
-    await runAutomations(db, user, prevOf(cur), ev);
+    const saved = await one(db, id);
+    if (before && saved) await orderEvents(ctx, before, saved);
+    await runAutomations(ctx, prevOf(cur), ev);
   }
   const [order] = await loadOrders(db, 'WHERE o.id = ?', [id]);
   if (!order) throw notFound();
@@ -102,6 +109,7 @@ export const onRequestDelete = handler(async ctx => {
   const row = await db.prepare('SELECT created_by FROM orders WHERE id = ?').bind(id).first();
   if (!row) throw notFound();
   requireDeleteRight(ctx, row.created_by);
+  const gone = await one(db, id);
   const chatStmts = await chatCleanupForOrder(env, db, id);   // შეკვეთის საუბარი და მისი ფოტოები
   const [, , del] = await db.batch([
     db.prepare('DELETE FROM order_history WHERE order_id = ?').bind(id),
@@ -112,5 +120,6 @@ export const onRequestDelete = handler(async ctx => {
     db.prepare('DELETE FROM automation_fired WHERE order_id = ?').bind(id),
   ]);
   if (!del.meta.changes) throw notFound();
+  if (gone) await orderDeleted(ctx, gone);
   return json({ ok: true });
 });

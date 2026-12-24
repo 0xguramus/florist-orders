@@ -67,6 +67,9 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link TEXT NOT NULL, actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), read_at TEXT)`,
   `CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id)`,
   `CREATE INDEX IF NOT EXISTS idx_notifications_link ON notifications(link)`,
+  // v16: ტელეფონის შეტყობინებები (Web Push). ერთი მწკრივი = ერთი მოწყობილობა; session_ver — გათიშვა ან პაროლის შეცვლა გამოწერასაც წყვეტს.
+  `CREATE TABLE IF NOT EXISTS push_subs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, session_ver INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), seen_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subs(user_id)`,
   // v14: ავტომატიზაციები. trigger: order_created | order_status (status-ით); action: assign | notify | task. automation_fired — რომელ შეკვეთაზე უკვე შესრულდა.
   `CREATE TABLE IF NOT EXISTS automations (id INTEGER PRIMARY KEY AUTOINCREMENT, trigger TEXT NOT NULL CHECK (trigger IN ('order_created','order_status')), status TEXT, shop TEXT CHECK (shop IN ('mono','friends')), delivery TEXT CHECK (delivery IN ('delivery','pickup')), action TEXT NOT NULL CHECK (action IN ('assign','notify','task')), user_id INTEGER REFERENCES users(id), task_title TEXT NOT NULL DEFAULT '', task_due_min INTEGER, active INTEGER NOT NULL DEFAULT 1, created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE TABLE IF NOT EXISTS automation_fired (automation_id INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (automation_id, order_id))`,
@@ -135,7 +138,7 @@ async function seedShiftPresets(db) {
 }
 
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '15';
+export const SCHEMA_VERSION = '16';
 
 let ready = null; // per-isolate memo
 export function ensureSchema(env) {

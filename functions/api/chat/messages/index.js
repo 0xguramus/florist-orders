@@ -1,6 +1,6 @@
 import { handler, json, readJson, HttpError } from '../../../_lib/db.js';
 import { openChannel, cleanBody, resolveMentions, withExtras, getMessageRow, PAGE } from '../../../_lib/chat.js';
-import { mentionEvents } from '../../../_lib/notify.js';
+import { chatEvent } from '../../../_lib/notify.js';
 
 const COLS = `m.id, m.channel, m.user_id, u.name AS user_name, m.body, m.created_at, m.edited_at, m.deleted_at`;
 const FROM = `chat_messages m LEFT JOIN users u ON u.id = m.user_id`;
@@ -34,7 +34,8 @@ export const onRequestGet = handler(async ({ request, env, data }) => {
 });
 
 // POST /api/chat/messages {ch, body, mentionIds, withPhotos} — ახალი შეტყობინება. ცარიელი ტექსტი მხოლოდ ფოტოსთან ერთად (withPhotos).
-export const onRequestPost = handler(async ({ request, env, data }) => {
+export const onRequestPost = handler(async ctx => {
+  const { request, env, data } = ctx;
   const b = await readJson(request), db = env.DB, user = data.user;
   const info = await openChannel(db, user, b.ch);
   const body = cleanBody(b.body);
@@ -46,7 +47,7 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
   // ჩემი შეტყობინება ჩემთვის წაკითხულია
   stmts.push(db.prepare(`INSERT INTO chat_reads (user_id, channel, last_id) VALUES (?, ?, ?) ON CONFLICT(user_id, channel) DO UPDATE SET last_id = MAX(chat_reads.last_id, excluded.last_id)`).bind(user.id, info.ch, id));
   await db.batch(stmts);
-  await mentionEvents(db, user, info, id, mentions, body);
+  await chatEvent(ctx, info, id, mentions, body);
   const [msg] = await withExtras(db, [await getMessageRow(db, id)]);
   return json({ message: msg }, 201);
 });

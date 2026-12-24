@@ -1,10 +1,12 @@
 import { handler, json, readJson, loadWriteOffs, validateWriteOff, stamp } from '../../_lib/db.js';
+import { writeoffEvent } from '../../_lib/notify.js';
 
 // GET /api/writeoffs — all write-offs with their items
 export const onRequestGet = handler(async ({ env }) => json({ writeoffs: await loadWriteOffs(env.DB) }));
 
 // POST /api/writeoffs — create
-export const onRequestPost = handler(async ({ request, env, data }) => {
+export const onRequestPost = handler(async ctx => {
+  const { request, env, data } = ctx;
   const w = await validateWriteOff(env.DB, await readJson(request));
   const db = env.DB;
   // One batch = one transaction (D1 has a single writer), so MAX(id) is the row just inserted.
@@ -14,5 +16,6 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
       .bind(it.flowerId, it.name, it.qty)),
   ]);
   const { date, reason, note, items } = w;
+  await writeoffEvent(ctx, 'new', w);
   return json({ writeoff: { id: ins.results[0].id, date, reason, note, items, ...stamp(data.user, true) } }, 201);
 });

@@ -165,7 +165,7 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 - **Clean-up**: deleting an order or a task deletes its notifications (and the order thread's mentions). On each first-page read, read notifications older than 60 days and any older than 120 days are removed for that user.
 - **API**: `GET /api/notifications[?before=<id>]` → `{items, more, unread}`, 30 per page, own only. `POST /api/notifications/read` with `{ids:[…]}` or `{all:true}`.
 - **UI**: a bell in the header with the unread count, refreshed every minute while the page is visible; the list opens the order, the task or the chat, and has „ყველა წაკითხულია“.
-- **Not yet**: phone (web push) notifications. They need VAPID keys stored as secrets in Cloudflare, so they wait for the owner's go-ahead.
+- Who gets what, and phone notifications: see „Everyone hears about everything“ at the end, which replaces the list above.
 
 ## Calendar (part 6 of the redesign, no schema change)
 - **„მეტი“ → „კალენდარი“**: a month grid starting on Monday. Each day shows the number of orders (red when one is late), a dot for tasks due that day and a dot for shifts.
@@ -212,3 +212,12 @@ A florist's new task goes to themselves (default) or to an active owner; the for
 
 ## The owner is shown as „Boss“
 Everywhere people read the app, the `owner` role is called „Boss“ (`ROLE_KA`, the refusal messages, the name of a new database's first account). The role key, the login name and permissions are unchanged. Where an account's name equals its role label the label is not repeated (`nameRole`). Entries in `order_history` keep the name as it was when they were written.
+
+## Everyone hears about everything (schema v16)
+- **Rule**: every active owner and florist gets every event except their own actions, in the bell and on the phone. `broadcast()` in `functions/_lib/notify.js` is the only place that writes notifications.
+- **Events**: sale new / status / edited / paid / deleted; write-off new / changed / deleted; shift new / changed / deleted (repeat and copy-week send one message); task new / status / edited / photo / comment / deleted; every chat message; a checklist when its last item is ticked; new files in storage. Saving without a change sends nothing. Several photos within ten minutes make one message.
+- **Limits**: a checklist meant only for the owner is not announced to florists. Client names, phones and addresses never go into the text, because it shows on a locked phone. The person concerned sees a personal title („თქვენი ცვლა შეიცვალა“).
+- **Bell**: reading a chat marks its messages read in the bell too. Deleting a sale, task or message removes its older notifications.
+- **Phone** (`functions/_lib/push.js`, `/api/push`, `public/push.js`, `public/sw.js`): Web Push with VAPID and aes128gcm on WebCrypto, no dependency. The payload also follows the Declarative Web Push format. Table `push_subs` holds one row per device; a subscription stops with the session (password change, deactivation), on sign-out, on turning it off, and when the push service answers 404/410. Only the known push services are accepted as addresses. The table's rows stay out of backups.
+- **Secret**: `VAPID_KEY` in Cloudflare Pages (production), a P-256 private key as JWK JSON. Without it the phone part is off and hidden, and the bell works as usual. A new key makes each phone subscribe again on its next opening.
+- **iPhone**: works only in the app opened from the Home Screen (iOS 16.4+), and iOS asks for permission only after a tap. The offer appears by itself there (seven days after „მოგვიანებით“, three times at most) and is always in მეტი → „შეტყობინებები ტელეფონზე“. In Safari it points to the install steps first.

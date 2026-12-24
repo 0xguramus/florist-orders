@@ -1,4 +1,5 @@
 import { handler, json, readJson, parseId, loadWriteOffs, validateWriteOff, requireDeleteRight, HttpError } from '../../_lib/db.js';
+import { writeoffEvent } from '../../_lib/notify.js';
 
 const notFound = () => new HttpError(404, 'ჩამოწერა ვერ მოიძებნა. შესაძლოა უკვე წაშლილია.');
 
@@ -9,9 +10,11 @@ export const onRequestGet = handler(async ({ params, env }) => {
 });
 
 // PUT /api/writeoffs/:id — replace fields and items
-export const onRequestPut = handler(async ({ params, request, env, data }) => {
+export const onRequestPut = handler(async ctx => {
+  const { params, request, env, data } = ctx;
   const id = parseId(params.id), db = env.DB;
   const w = await validateWriteOff(db, await readJson(request));
+  const [was] = await loadWriteOffs(db, 'WHERE o.id = ?', [id]);
   const res = await db.batch([
     db.prepare(`UPDATE write_offs SET date = ?, reason = ?, note = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?`).bind(w.date, w.reason, w.note, data.user.id, id),
     db.prepare('DELETE FROM write_off_items WHERE write_off_id = ?').bind(id),
@@ -21,6 +24,8 @@ export const onRequestPut = handler(async ({ params, request, env, data }) => {
   if (!res[0].meta.changes) throw notFound();
   const by = res[res.length - 1].results[0] || {};
   const { date, reason, note, items } = w;
+  const key = x => JSON.stringify([x.date, x.reason, x.note, x.items.map(i => [i.name, i.qty])]);
+  if (was && key(was) !== key(w)) await writeoffEvent(ctx, 'edit', w);
   return json({ writeoff: { id, date, reason, note, items, cb: by.cb ?? null, cbn: by.cbn ?? null, ub: data.user.id, ubn: data.user.name } });
 });
 
@@ -31,10 +36,12 @@ export const onRequestDelete = handler(async ctx => {
   const row = await db.prepare('SELECT created_by FROM write_offs WHERE id = ?').bind(id).first();
   if (!row) throw notFound();
   requireDeleteRight(ctx, row.created_by);
+  const [gone] = await loadWriteOffs(db, 'WHERE o.id = ?', [id]);
   const [, del] = await db.batch([
     db.prepare('DELETE FROM write_off_items WHERE write_off_id = ?').bind(id),
     db.prepare('DELETE FROM write_offs WHERE id = ?').bind(id),
   ]);
   if (!del.meta.changes) throw notFound();
+  if (gone) await writeoffEvent(ctx, 'deleted', gone);
   return json({ ok: true });
 });

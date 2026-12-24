@@ -1,78 +1,149 @@
-// შეტყობინებები (ზარი სათაურში). ვინ გააკეთა — actor_id (სახელი ბრაუზერში სათაურის ქვეშ ჩანს, ქართული ბრუნვის გარეშე).
-// ვის რა უნდა გაიგოს — შემსრულებლად დანიშვნა, მოხსენიება ჩატში, კომენტარი დავალებაზე,
-// გაყიდვის სტატუსის ცვლილება. ყოველთვის სერვერზე იქმნება, მომქმედს საკუთარი ქმედება არ ეცნობება.
-// link: 'order:12' | 'task:5' | 'chat:<არხი>@<შეტყობინების id>' — ბრაუზერი მისით ხსნის შესაბამის ადგილს.
+// შეტყობინებები: ზარი სათაურში და ტელეფონი (push.js). ყველა თანამშრომელი ყველა ამბავს იგებს, საკუთარი ქმედების გარდა:
+// გაყიდვები, ჩამოწერები, ცვლები, დავალებები, კომენტარები, ჩატი, შესრულებული ჩეკლისტი, ახალი ფოტო საცავში.
+// გამონაკლისი: მხოლოდ მფლობელის ჩეკლისტი ფლორისტს არ ეცნობება (audience). კლიენტის სახელი, ტელეფონი და მისამართი ტექსტში არ იწერება,
+// რადგან ტელეფონის დაბლოკილ ეკრანზეც ჩანს.
+// ყოველთვის სერვერზე იქმნება. ვინ გააკეთა — actor_id; ზარში სახელი ტექსტის ქვეშ ჩანს, ტელეფონზე — ტექსტის წინ (ქართული ბრუნვის გარეშე).
+// link: 'order:12' | 'task:5' | 'chat:<არხი>@<შეტყობინების id>' | 'shift:<თარიღი>' | 'checklist:<id>' | 'view:<ხედი>' — ბრაუზერი მისით ხსნის შესაბამის ადგილს.
 import { CHANNEL_NAMES } from './chat.js';
 import { STATUS_KA } from './orders.js';
+import { ROLES } from './perm.js';
+import { sendPush } from './push.js';
 
 export const NOTIF_PAGE = 30;
 export const KEEP_READ_DAYS = 60;    // წაკითხული შეტყობინებები 60 დღის მერე იშლება
 export const KEEP_ANY_DAYS = 120;    // ნებისმიერი — 120 დღის მერე
+export const MERGE_MIN = 10;         // რამდენიმე ფოტო ზედიზედ — ერთი შეტყობინება
 
 const snippet = (s, n = 140) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-const orderNo = o => `#${o.number ?? o.id}`;
+const MONTHS = ['იან', 'თებ', 'მარ', 'აპრ', 'მაი', 'ივნ', 'ივლ', 'აგვ', 'სექ', 'ოქტ', 'ნოე', 'დეკ'];
+const WEEKDAYS = ['კვირა', 'ორშაბათი', 'სამშაბათი', 'ოთხშაბათი', 'ხუთშაბათი', 'პარასკევი', 'შაბათი'];
+const day = d => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
+const dayW = d => `${WEEKDAYS[new Date(d + 'T00:00:00Z').getUTCDay()]}, ${day(d)}`;
+const money = v => v == null ? '' : `${Number(v).toFixed(2).replace(/\.00$/, '')} ₾`;
+const items = l => (l || []).slice(0, 3).map(i => `${i.qty} × ${i.name}`).join(', ') + ((l || []).length > 3 ? ` და კიდევ ${l.length - 3}` : '');
+const join = (...a) => a.filter(Boolean).join(' · ');
 
-// items: [{ userId, kind, title, body?, link }] — დუბლიკატები (იგივე ადამიანი + ბმული) ერთად ერთიანდება, მომქმედი გამოირიცხება.
-// მხოლოდ აქტიურ თანამშრომლებს. შეცდომა მთავარ ქმედებას არ აფუჭებს (შეკვეთა/დავალება უკვე შენახულია).
-export async function notify(db, actorId, items) {
-  const seen = new Set(), stmts = [];
-  for (const it of items) {
-    if (!it || it.userId == null || it.userId === actorId) continue;
-    const key = `${it.userId}|${it.link}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    stmts.push(db.prepare(`INSERT INTO notifications (user_id, kind, title, body, link, actor_id) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND active = 1)`)
-      .bind(it.userId, it.kind, snippet(it.title, 160), snippet(it.body ?? ''), it.link, actorId ?? null, it.userId));
+// ყველა აქტიურ თანამშრომელს მომქმედის გარდა. n — { kind, title, body?, link }
+//   personal: { [userId]: { kind?, title? } } — ვისაც პირადად ეხება, თავის სათაურს ხედავს
+//   audience: (user) => bool — უფლების საზღვარი; merge: იგივე კაცის იგივე ამბავი MERGE_MIN წუთში და ჯერ წაუკითხავი აღარ მეორდება
+// შეცდომა მთავარ ქმედებას არ აფუჭებს (გაყიდვა/დავალება უკვე შენახულია).
+export async function broadcast(ctx, n) {
+  try {
+    const db = ctx.env.DB, actor = ctx.data.user;
+    const { results } = await db.prepare(`SELECT id, role FROM users WHERE active = 1 AND id != ?`).bind(actor.id).all();
+    let to = results.filter(u => ROLES.includes(u.role) && (!n.audience || n.audience(u)));
+    if (n.merge && to.length) {
+      const had = await db.prepare(`SELECT DISTINCT user_id FROM notifications WHERE kind = ? AND link = ? AND actor_id = ? AND read_at IS NULL AND created_at > datetime('now', '-${MERGE_MIN} minutes')`).bind(n.kind, n.link, actor.id).all();
+      const skip = new Set(had.results.map(r => r.user_id));
+      to = to.filter(u => !skip.has(u.id));
+    }
+    if (!to.length) return;
+    const body = snippet(n.body);
+    const msgs = to.map(u => { const p = n.personal?.[u.id] || {}; return { userId: u.id, kind: p.kind || n.kind, title: snippet(p.title || n.title, 160), body, link: n.link }; });
+    const ins = await db.batch([
+      ...msgs.map(m => db.prepare('INSERT INTO notifications (user_id, kind, title, body, link, actor_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING id').bind(m.userId, m.kind, m.title, m.body, m.link, actor.id)),
+      db.prepare('SELECT user_id, COUNT(*) AS n FROM notifications WHERE read_at IS NULL GROUP BY user_id'),
+    ]);
+    const unread = new Map(ins.at(-1).results.map(r => [r.user_id, r.n]));
+    msgs.forEach((m, i) => { m.id = ins[i].results[0].id; m.unread = unread.get(m.userId) ?? 1; m.body = body ? `${actor.name}: ${body}` : actor.name; });
+    const job = sendPush(ctx.env, new URL(ctx.request.url).origin, msgs).catch(e => console.error('push failed', e));
+    if (ctx.waitUntil) ctx.waitUntil(job); else await job;   // პასუხს არ აყოვნებს
+  } catch (e) { console.error('notify failed', e); }
+}
+const personal = (...pairs) => Object.fromEntries(pairs.filter(p => p && p[0] != null));
+
+/* ---------- გაყიდვები ---------- */
+// prev/next — loadOrders-ის ობიექტები (ახალზე prev = null). ერთ შენახვაზე ერთი შეტყობინება.
+const saleNo = o => o.number != null ? ` №${o.number}` : '';
+const saleBody = o => join(items(o.items), money(o.price));
+const SALE_FIELDS = ['number', 'date', 'price', 'note', 'dueAt', 'dueEnd', 'delivery', 'customerName', 'customerPhone', 'recipientName', 'recipientPhone', 'address', 'cardText'];
+const sameItems = (a, b) => JSON.stringify(a.items.map(i => [i.name, i.qty])) === JSON.stringify(b.items.map(i => [i.name, i.qty]));
+export async function orderEvents(ctx, prev, next) {
+  const no = saleNo(next), link = `order:${next.id}`;
+  const mine = next.assigneeId != null && next.assigneeId !== (prev?.assigneeId ?? null) ? [next.assigneeId, { kind: 'order_assigned', title: `გაყიდვა${no} თქვენ მოგენიჭათ` }] : null;
+  let kind, title, body = saleBody(next);
+  if (!prev) { kind = 'order_new'; title = `ახალი გაყიდვა${no}`; if (next.status !== 'delivered') body = join(STATUS_KA[next.status], next.date ? day(next.date) : '', body); }
+  else if (STATUS_KA[prev.status] !== STATUS_KA[next.status]) { kind = 'order_status'; title = no ? `გაყიდვა${no}: ${STATUS_KA[next.status]}` : `გაყიდვის სტატუსი: ${STATUS_KA[next.status]}`; }
+  else if (SALE_FIELDS.some(k => (prev[k] ?? null) !== (next[k] ?? null)) || !sameItems(prev, next)) {
+    kind = 'order_edit'; title = `გაყიდვა${no} შეიცვალა`;
+    if ((prev.price ?? null) !== (next.price ?? null)) body = join(items(next.items), `ფასი: ${money(prev.price) || '—'} → ${money(next.price) || '—'}`);
+  } else if ((prev.paid ?? null) !== (next.paid ?? null)) { kind = 'order_edit'; title = `გაყიდვა${no}: ${next.paid ? 'გადახდილია' : next.paid === false ? 'გადასახდელია' : 'გადახდის ნიშანი მოიხსნა'}`; }
+  else if ((prev.assigneeId ?? null) !== (next.assigneeId ?? null)) { kind = 'order_edit'; title = `გაყიდვა${no}: შემსრულებელი შეიცვალა`; body = join(next.assigneeName || 'არავინ', body); }
+  else return;
+  await broadcast(ctx, { kind, title, body, link, personal: personal(mine) });
+}
+export const orderDeleted = (ctx, o) => broadcast(ctx, { kind: 'order_deleted', title: `გაყიდვა${saleNo(o)} წაიშალა`, body: join(o.date ? day(o.date) : '', saleBody(o)), link: 'view:orders' });
+
+/* ---------- ჩამოწერები ---------- */
+const WO_REASON = { dried: 'გამხმარი', damaged: 'დაზიანებული', other: 'სხვა მიზეზი' };
+const WO = { new: 'ახალი ჩამოწერა', edit: 'ჩამოწერა შეიცვალა', deleted: 'ჩამოწერა წაიშალა' };
+export const writeoffEvent = (ctx, what, w) => broadcast(ctx, { kind: 'writeoff', title: WO[what], body: join(items(w.items), WO_REASON[w.reason]), link: 'view:writeoff' });
+
+/* ---------- დავალებები ---------- */
+// prev — ძველი მდგომარეობა (ახალზე null), next — { id, title, assigneeId, status, createdBy, … }; edited: სხვა ველიც შეიცვალა
+export async function taskEvents(ctx, prev, next, edited = false) {
+  const link = `task:${next.id}`, body = next.title;
+  const assigned = (next.assigneeId ?? null) !== (prev?.assigneeId ?? null);
+  const mine = assigned && next.assigneeId != null ? [next.assigneeId, { kind: 'task_assigned', title: 'ახალი დავალება მოგენიჭათ' }] : null;
+  let who = null;
+  if (assigned && next.assigneeId != null) who = await ctx.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(next.assigneeId).first('name').catch(() => null);
+  if (!prev) return broadcast(ctx, { kind: 'task_new', title: who ? `ახალი დავალება: ${who}` : 'ახალი დავალება', body, link, personal: personal(mine) });
+  if (prev.status !== next.status) {
+    const done = next.status === 'done', title = done ? 'დავალება შესრულდა' : next.status === 'doing' ? 'დავალება მუშავდება' : 'დავალება ისევ გასაკეთებელია';
+    return broadcast(ctx, { kind: done ? 'task_done' : 'task_status', title, body, link, personal: personal(done ? [next.createdBy, { title: 'თქვენი დავალება შესრულდა' }] : null) });
   }
-  if (!stmts.length) return;
-  try { await db.batch(stmts); }
-  catch (e) { console.error('notify failed', e); }
+  if (assigned) return broadcast(ctx, { kind: 'task_edit', title: who ? `დავალების შემსრულებელი: ${who}` : 'დავალებას შემსრულებელი აღარ ჰყავს', body, link, personal: personal(mine) });
+  if (edited) return broadcast(ctx, { kind: 'task_edit', title: 'დავალება შეიცვალა', body, link });
 }
+export const taskDeleted = (ctx, title) => broadcast(ctx, { kind: 'task_deleted', title: 'დავალება წაიშალა', body: title, link: 'view:tasks' });
+export const taskCommentEvent = (ctx, task, text) => broadcast(ctx, { kind: 'task_comment', title: `ახალი კომენტარი: „${snippet(task.title, 60)}“`, body: text || '📷 ფოტო', link: `task:${task.id}` });
+export const taskPhotoEvent = (ctx, task) => broadcast(ctx, { kind: 'task_photo', title: 'დავალებას ფოტო დაემატა', body: task.title, link: `task:${task.id}`, merge: true });
 
-// გაყიდვის ცვლილება. prev — ძველი მდგომარეობა (ახალ შეკვეთაზე null), next — ახალი { id, number, status, assigneeId, address, createdBy }
-export async function orderEvents(db, actor, prev, next) {
-  const items = [], no = orderNo(next), link = `order:${next.id}`;
-  const newlyAssigned = next.assigneeId != null && next.assigneeId !== (prev?.assigneeId ?? null) ? next.assigneeId : null;
-  if (newlyAssigned) items.push({ userId: newlyAssigned, kind: 'order_assigned', title: `გაყიდვა ${no} თქვენ მოგენიჭათ`, body: next.address || '', link });
-  const statusChanged = prev && prev.status !== next.status;
-  if (statusChanged) {
-    const title = `გაყიდვა ${no}: ${STATUS_KA[next.status] || next.status}`;
-    for (const uid of [next.createdBy, prev.assigneeId, next.assigneeId]) if (uid != null && uid !== newlyAssigned) items.push({ userId: uid, kind: 'order_status', title, body: '', link });
+/* ---------- ჩატი ---------- */
+export const chatLink = (ch, msgId) => `chat:${ch}@${msgId}`;
+export function chatEvent(ctx, info, msgId, mentionIds, body) {
+  const where = info.kind === 'order' ? `გაყიდვა${saleNo(info.order)}` : CHANNEL_NAMES[info.ch];
+  return broadcast(ctx, { kind: 'chat', title: `ჩატი: ${where}`, body: body || '📷 ფოტო', link: chatLink(info.ch, msgId),
+    personal: personal(...mentionIds.map(id => [id, { kind: 'mention', title: `მოგიხსენიეს: ${where}` }])) });
+}
+// ტექსტის განახლება შეტყობინების რედაქტირებისას / წაშლა შეტყობინების წაშლისას / წაკითხულად მონიშვნა საუბრის გახსნისას
+export const chatUpdateStmt = (db, ch, msgId, body) => db.prepare(`UPDATE notifications SET body = ? WHERE link = ?`).bind(snippet(body || '📷 ფოტო'), chatLink(ch, msgId));
+export const chatDeleteStmt = (db, ch, msgId) => db.prepare(`DELETE FROM notifications WHERE link = ?`).bind(chatLink(ch, msgId));
+export const chatReadStmt = (db, userId, ch, lastId) => db.prepare(`UPDATE notifications SET read_at = datetime('now') WHERE user_id = ?1 AND read_at IS NULL AND substr(link, 1, ?2) = ?3 AND CAST(substr(link, ?2 + 1) AS INTEGER) <= ?4`)
+  .bind(userId, `chat:${ch}@`.length, `chat:${ch}@`, lastId);
+
+/* ---------- ცვლები ---------- */
+// what: 'new' | 'edit' | 'deleted'; s — shiftOut; prev — რედაქტირებისას ძველი
+const SHIFT = { new: ['ახალი ცვლა', 'თქვენი ახალი ცვლა'], edit: ['ცვლა შეიცვალა', 'თქვენი ცვლა შეიცვალა'], deleted: ['ცვლა წაიშალა', 'თქვენი ცვლა წაიშალა'] };
+const hours = s => `${s.start}–${s.end}`;
+const own = (ctx, s) => ctx.data.user.id === s.userId;
+export async function shiftEvent(ctx, what, s, prev = null) {
+  let body = `${dayW(s.date)}, ${hours(s)}`;
+  if (what === 'edit') {
+    if (prev.userId === s.userId && prev.date === s.date && hours(prev) === hours(s) && prev.note === s.note) return;
+    if (prev.date !== s.date || hours(prev) !== hours(s)) body = prev.date === s.date ? `${dayW(s.date)}, ${hours(prev)} → ${hours(s)}` : `${day(prev.date)}, ${hours(prev)} → ${dayW(s.date)}, ${hours(s)}`;
+    if (prev.userId !== s.userId) body = `${prev.name} → ${s.name}, ${dayW(s.date)}, ${hours(s)}`;
   }
-  await notify(db, actor.id, items);
+  const [all, mine] = SHIFT[what];
+  await broadcast(ctx, { kind: 'shift', title: own(ctx, s) ? all : `${all}: ${s.name}`, body, link: `shift:${s.date}`, personal: personal([s.userId, { title: mine }], prev && prev.userId !== s.userId ? [prev.userId, { title: 'თქვენი ცვლა სხვას გადაეცა' }] : null) });
+}
+// რამდენიმე ცვლა ერთად (გამეორება, კვირის კოპირება) — ერთი შეტყობინება
+export async function shiftsEvent(ctx, created, copied = false) {
+  if (!created.length) return;
+  if (created.length === 1 && !copied) return shiftEvent(ctx, 'new', created[0]);
+  const dates = created.map(s => s.date).sort(), who = new Map(created.map(s => [s.userId, s.name])), n = created.length;
+  const range = dates[0] === dates.at(-1) ? day(dates[0]) : `${day(dates[0])} – ${day(dates.at(-1))}`;
+  const one = who.size === 1 ? created[0] : null;
+  await broadcast(ctx, { kind: 'shift', title: one && !own(ctx, one) ? `${n} ახალი ცვლა: ${one.name}` : `${n} ახალი ცვლა`, body: one ? `${range}, ${hours(one)}` : range, link: `shift:${dates[0]}`,
+    personal: personal(...[...who.keys()].map(id => { const k = created.filter(s => s.userId === id).length; return [id, { title: k === 1 ? 'თქვენი ახალი ცვლა' : `თქვენი ${k} ახალი ცვლა` }]; })) });
 }
 
-// დავალების ცვლილება. prev — ძველი მწკრივი (ახალზე null), next — { id, title, assigneeId, status, createdBy }
-export async function taskEvents(db, actor, prev, next) {
-  const items = [], link = `task:${next.id}`;
-  if (next.assigneeId != null && next.assigneeId !== (prev?.assigneeId ?? null))
-    items.push({ userId: next.assigneeId, kind: 'task_assigned', title: 'ახალი დავალება მოგენიჭათ', body: next.title, link });
-  if (prev && prev.status !== 'done' && next.status === 'done' && next.createdBy != null)
-    items.push({ userId: next.createdBy, kind: 'task_done', title: 'თქვენი დავალება შესრულდა', body: next.title, link });
-  await notify(db, actor.id, items);
-}
+/* ---------- ჩეკლისტი, საცავი ---------- */
+export const checklistDone = (ctx, run) => broadcast(ctx, { kind: 'checklist', title: 'ჩეკლისტი შესრულდა', body: `„${run.name}“, ${day(run.date)}`, link: `checklist:${run.id}`, merge: true,
+  audience: u => u.role === 'owner' || String(run.roles).split(',').includes(u.role) });
+export const mediaEvent = (ctx, item) => broadcast(ctx, { kind: 'media', title: item.kind === 'video' ? 'ახალი ვიდეო საცავში' : 'ახალი ფოტო საცავში', body: item.note || '', link: 'view:media', merge: true });
 
-// კომენტარი დავალებაზე → შემსრულებელს და შემქმნელს
-export async function taskCommentEvent(db, actor, task, text) {
-  const title = `ახალი კომენტარი: „${snippet(task.title, 60)}“`;
-  const body = text || '📷 ფოტო';
-  await notify(db, actor.id, [task.assignee_id, task.created_by].map(uid => ({ userId: uid, kind: 'task_comment', title, body, link: `task:${task.id}` })));
-}
-
-// ჩატში მოხსენიება
-export const mentionLink = (ch, msgId) => `chat:${ch}@${msgId}`;
-export async function mentionEvents(db, actor, info, msgId, userIds, body) {
-  if (!userIds.length) return;
-  const where = info.kind === 'order' ? `გაყიდვა ${orderNo(info.order)}` : CHANNEL_NAMES[info.ch];
-  const title = `მოგიხსენიეს — ${where}`;
-  await notify(db, actor.id, userIds.map(uid => ({ userId: uid, kind: 'mention', title, body: body || '📷 ფოტო', link: mentionLink(info.ch, msgId) })));
-}
-
-// მოხსენიების ტექსტის განახლება შეტყობინების რედაქტირებისას / წაშლა შეტყობინების წაშლისას
-export const mentionUpdateStmt = (db, ch, msgId, body) => db.prepare(`UPDATE notifications SET body = ? WHERE kind = 'mention' AND link = ?`).bind(snippet(body || '📷 ფოტო'), mentionLink(ch, msgId));
-export const mentionDeleteStmt = (db, ch, msgId) => db.prepare(`DELETE FROM notifications WHERE kind = 'mention' AND link = ?`).bind(mentionLink(ch, msgId));
-
-// შეკვეთის / დავალების წაშლისას მათზე მიბმული შეტყობინებებიც იშლება (შეკვეთის ჩატის მოხსენიებებიც)
+// გაყიდვის / დავალების წაშლისას მათზე მიბმული შეტყობინებებიც იშლება (გაყიდვის ჩატისაც)
 export const orderNotifDeleteStmt = (db, id) => db.prepare(`DELETE FROM notifications WHERE link = ? OR link LIKE ?`).bind(`order:${id}`, `chat:order:${id}@%`);
 export const taskNotifDeleteStmt = (db, id) => db.prepare(`DELETE FROM notifications WHERE link = ?`).bind(`task:${id}`);
 

@@ -1,8 +1,10 @@
 import { handler, json, readJson, HttpError } from '../../_lib/db.js';
 import { isDate, dayShift, weekdayOf, dayDiff, parseTime, findOverlaps, requireUser, requireOwnShift, insertShift, getShift, loadRange, stamp } from '../../_lib/shifts.js';
+import { shiftsEvent } from '../../_lib/notify.js';
 
 // POST /api/shifts/repeat — ერთი და იმავე ცვლის დამატება რამდენიმე დღეზე (თანამშრომელი, კვირის დღეები, პერიოდი, საათები).
-export const onRequestPost = handler(async ({ request, env, data }) => {
+export const onRequestPost = handler(async ctx => {
+  const { request, env, data } = ctx;
   const b = await readJson(request);
   const userId = Number(b?.userId);
   if (!Number.isInteger(userId) || userId < 1) throw new HttpError(400, 'აირჩიეთ თანამშრომელი.');
@@ -35,5 +37,6 @@ export const onRequestPost = handler(async ({ request, env, data }) => {
     created.push(shift);
     if (ov.length) overlaps.push({ date, shiftId: id, overlaps: ov });
   }
+  await shiftsEvent(ctx, created);
   return json({ created, skipped, overlaps }, 201);
 });
