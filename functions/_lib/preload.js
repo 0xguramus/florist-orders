@@ -8,8 +8,10 @@ import { rangeStmt, presetsStmt, parseRange } from './shifts.js';
 import { overviewStmts, pageQuery, pageStmts } from './chat.js';
 import { notifStmts } from './notify.js';
 import { flowerRowsStmt } from './stock.js';
+import { monthStmts, isMonth, monthOf } from './points.js';
+import { cfgStmt } from './points-cfg.js';
 
-export const bootstrapStmts = (db, date) => [...allStmts(db), ...dayStmts(db, date), rangeStmt(db, date, date)];
+export const bootstrapStmts = (db, date) => [...allStmts(db), ...dayStmts(db, date), cfgStmt(db), rangeStmt(db, date, date)];
 export const shiftsStmts = (db, from, to) => [rangeStmt(db, from, to), presetsStmt(db)];
 
 const LIST = {
@@ -18,6 +20,7 @@ const LIST = {
   '/api/chat/messages': (db, uid, url) => pageStmts(db, pageQuery(url.searchParams)),
   '/api/notifications': (db, uid, url) => url.searchParams.get('before') ? null : notifStmts(db, uid),
   '/api/shifts': (db, uid, url) => { const { from, to } = parseRange(url.href); return shiftsStmts(db, from, to); },
+  '/api/points': (db, uid, url) => { const m = url.searchParams.get('month') || monthOf(tbilisiToday()); return isMonth(m) ? monthStmts(db, m) : null; },
   '/api/stock': db => [flowerRowsStmt(db)],
 };
 export function preload(env, method, url, uid, data) {

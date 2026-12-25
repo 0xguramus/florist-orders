@@ -1,6 +1,6 @@
 // შეტყობინებები: ზარი სათაურში და ტელეფონი (push.js). ყველა თანამშრომელი ყველა ამბავს იგებს, საკუთარი ქმედების გარდა:
 // გაყიდვები, ჩამოწერები, ცვლები, დავალებები, კომენტარები, ჩატი, შესრულებული ჩეკლისტი, ახალი ფოტო საცავში.
-// გამონაკლისი: მხოლოდ მფლობელის ჩეკლისტი ფლორისტს არ ეცნობება (audience). კლიენტის სახელი, ტელეფონი და მისამართი ტექსტში არ იწერება,
+// გამონაკლისი: მხოლოდ მფლობელის ჩეკლისტი ფლორისტს არ ეცნობება, ქულების ამბავი კი მხოლოდ იმ ფლორისტს და მფლობელს მიდის (audience). კლიენტის სახელი, ტელეფონი და მისამართი ტექსტში არ იწერება,
 // რადგან ტელეფონის დაბლოკილ ეკრანზეც ჩანს.
 // ყოველთვის სერვერზე იქმნება. ვინ გააკეთა — actor_id; ზარში სახელი ტექსტის ქვეშ ჩანს, ტელეფონზე — ტექსტის წინ (ქართული ბრუნვის გარეშე).
 // link: 'order:12' | 'task:5' | 'chat:<არხი>@<შეტყობინების id>' | 'shift:<თარიღი>' | 'checklist:<id>' | 'view:<ხედი>' — ბრაუზერი მისით ხსნის შესაბამის ადგილს.
@@ -16,6 +16,7 @@ export const MERGE_MIN = 10;         // რამდენიმე ფოტო
 
 const snippet = (s, n = 140) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const MONTHS = ['იან', 'თებ', 'მარ', 'აპრ', 'მაი', 'ივნ', 'ივლ', 'აგვ', 'სექ', 'ოქტ', 'ნოე', 'დეკ'];
+const MONTHS_FULL = ['იანვარი', 'თებერვალი', 'მარტი', 'აპრილი', 'მაისი', 'ივნისი', 'ივლისი', 'აგვისტო', 'სექტემბერი', 'ოქტომბერი', 'ნოემბერი', 'დეკემბერი'];
 const WEEKDAYS = ['კვირა', 'ორშაბათი', 'სამშაბათი', 'ოთხშაბათი', 'ხუთშაბათი', 'პარასკევი', 'შაბათი'];
 const day = d => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
 const dayW = d => `${WEEKDAYS[new Date(d + 'T00:00:00Z').getUTCDay()]}, ${day(d)}`;
@@ -155,6 +156,14 @@ export async function shiftsEvent(ctx, created, copied = false) {
 export const checklistDone = (ctx, run) => broadcast(ctx, { kind: 'checklist', title: 'ჩეკლისტი შესრულდა', body: `„${run.name}“, ${day(run.date)}`, link: `checklist:${run.id}`, merge: true,
   audience: u => u.role === 'owner' || String(run.roles).split(',').includes(u.role) });
 export const mediaEvent = (ctx, item) => broadcast(ctx, { kind: 'media', title: item.kind === 'video' ? 'ახალი ვიდეო საცავში' : 'ახალი ფოტო საცავში', body: item.note || '', link: 'view:media', merge: true });
+
+/* ---------- ქულები ---------- */
+// გამონაკლისი წესიდან „ყველას ყველაფერი“: ქულის ამბავს მხოლოდ ის ფლორისტი იგებს, ვისაც ეხება, და მფლობელი. თანხა ტექსტში არ იწერება, რადგან დაბლოკილ ეკრანზე ჩანს.
+const POINTS = { void: 'Boss-მა ქულა მოგაკლოთ', back: 'მოხსნილი ქულა დაგიბრუნდათ', shift: 'თქვენი ცვლა დადასტურდა' };
+export const pointsMark = (ctx, userId, what, date, text = '') => broadcast(ctx, { kind: 'points', title: POINTS[what], body: join(day(date), text), link: 'view:points', audience: u => u.id === userId });
+export const bouquetPhotoEvent = (ctx, name) => broadcast(ctx, { kind: 'points', title: 'თაიგულის ახალი ფოტო', body: name, link: 'view:points', audience: u => u.role === 'owner' });
+export const pointsStarted = (ctx, date) => broadcast(ctx, { kind: 'points', title: 'ქულების დათვლა იწყება', body: `${dayW(date)}. წესები ნახეთ აქ`, link: 'view:points' });
+export const pointsApproved = (ctx, month) => broadcast(ctx, { kind: 'points', title: `${MONTHS_FULL[Number(month.slice(5)) - 1]}: ბონუსი დამტკიცებულია`, body: 'ნახეთ თქვენი ჯამი', link: 'view:points' });
 
 // გაყიდვის / დავალების წაშლისას მათზე მიბმული შეტყობინებებიც იშლება (გაყიდვის ჩატისაც)
 export const orderNotifDeleteStmt = (db, id) => db.prepare(`DELETE FROM notifications WHERE link = ? OR link LIKE ?`).bind(`order:${id}`, `chat:order:${id}@%`);

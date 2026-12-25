@@ -19,7 +19,7 @@ export const onRequestPatch = handler(async ctx => {
     : [db.prepare(`UPDATE checklist_run_items SET checked = 0, checked_by = NULL, checked_at = NULL WHERE id = ? AND checked = 1`).bind(id),
        db.prepare(`INSERT INTO checklist_log (run_id, item_id, action, user_id) SELECT ?, ?, 'uncheck', ? WHERE changes() > 0`).bind(row.run_id, id, user.id)];
   const [upd] = await db.batch(stmts);
-  const cur = await db.prepare(`SELECT i.id, i.text, i.photo_required, i.checked, i.checked_by, u.name AS by_name, i.checked_at FROM checklist_run_items i LEFT JOIN users u ON u.id = i.checked_by WHERE i.id = ?`).bind(id).first();
+  const cur = await db.prepare(`SELECT i.id, i.text, i.photo_required, i.spot, i.checked, i.checked_by, u.name AS by_name, i.checked_at FROM checklist_run_items i LEFT JOIN users u ON u.id = i.checked_by WHERE i.id = ?`).bind(id).first();
   if (!cur) throw new HttpError(404, 'პუნქტი ვერ მოიძებნა.');
   if (!upd.meta.changes && b.checked && !cur.checked) throw new HttpError(409, 'ამ პუნქტს ფოტო სჭირდება. ჯერ ატვირთეთ ფოტო, შემდეგ მონიშნეთ.');
   const ph = await db.prepare('SELECT media_id FROM checklist_media WHERE item_id = ? ORDER BY media_id').bind(id).all();

@@ -19,7 +19,7 @@ let mutSeq = 0, inflight = 0;
 async function api(path, { method = 'GET', body } = {}) {
   const mut = method !== 'GET';
   if (mut) { inflight++; mutSeq++; }
-  try { return await apiRaw(path, method, body); }
+  try { const d = await apiRaw(path, method, body); if (mut) setTimeout(ptTouch, 0, path); return d; }
   finally { if (mut) { inflight--; mutSeq++; setTimeout(saveCache, 0); } }
 }
 // კავშირი გაწყდა: ზემოთ ერთი ხაზი ჩნდება, რომ ძველი მონაცემები ახალი არ ეგონოთ
@@ -50,7 +50,7 @@ async function apiRaw(path, method, body) {
 }
 
 /* ---------- მონაცემები ---------- */
-const db = { flowers: [], orders: [], writeoffs: [], team: [], tasks: [], cl: { date: null, runs: [] }, shifts: { date: null, today: [] } };
+const db = { flowers: [], orders: [], writeoffs: [], team: [], tasks: [], cl: { date: null, runs: [] }, shifts: { date: null, today: [] }, points: null };
 /* ---------- მომხმარებელი და უფლებები (სერვერი მაინც თვითონ ამოწმებს; აქ მხოლოდ ზედმეტი ღილაკები იმალება) ---------- */
 let ME = null;
 const ROLE_KA = { owner: 'Boss', florist: 'ფლორისტი' };
@@ -120,7 +120,7 @@ const flowerName = id => db.flowers.find(f => sameId(f.id, id))?.name;
 const CACHE_KEY = 'ft:data:v1';
 function saveCache() {
   if (!booted) return;
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, flowapp: db.flowapp, orders: db.orders, writeoffs: db.writeoffs, team: db.team, tasks: db.tasks, checklists: db.cl, shifts: db.shifts })); } catch {}
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), me: ME, flowers: db.flowers, flowapp: db.flowapp, orders: db.orders, writeoffs: db.writeoffs, team: db.team, tasks: db.tasks, checklists: db.cl, shifts: db.shifts, points: db.points })); } catch {}
 }
 function loadCache() {
   try {
@@ -140,7 +140,7 @@ function keepShell() {   // სერვერმა მონაცემებ
 }
 // გასვლის მერე მთავარი გვერდი ისევ სერვერმა უნდა მოგვცეს (ანუ შესვლის გვერდზე გადაგვიყვანოს)
 async function dropShell() { if (window.caches) for (const k of await caches.keys()) { if (k.startsWith('ft-photos')) await caches.delete(k); else await (await caches.open(k)).delete('/'); } }   // ტელეფონში შენახული ფოტოებიც იშლება
-function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.flowapp = !!d.flowapp; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; db.cl = d.checklists || { date: null, runs: [] }; db.shifts = d.shifts || { date: null, today: [] }; }
+function applyData(d) { if (d.me) ME = d.me; db.flowers = d.flowers; db.flowapp = !!d.flowapp; db.orders = d.orders; db.writeoffs = d.writeoffs; db.team = d.team || []; db.tasks = d.tasks || []; db.cl = d.checklists || { date: null, runs: [] }; db.shifts = d.shifts || { date: null, today: [] }; db.points = d.points || null; }
 
 // ერთი მოთხოვნა (/api/bootstrap) ყველაფრისთვის; შედეგი მხოლოდ მაშინ ვრცელდება, თუ შუალედში ლოკალური ცვლილება არ მომხდარა
 let lastSync = 0, syncing = null;
@@ -164,7 +164,7 @@ function maybeSync(maxAge = 30000) {
 }
 function renderCurrent() {
   const v = document.body.dataset.view;
-  if (v === 'chat') renderChat(); else if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'calendar') renderCalendar(); else if (v === 'activity') { renderActivity(); loadActivity(); } else if (v === 'automations') { renderAutomations(); loadAutomations(); } else if (v === 'dash') loadDash();
+  if (v === 'chat') renderChat(); else if (v === 'orders') renderOrders(); else if (v === 'writeoff') renderWriteOffs(); else if (v === 'summary') renderSummary(); else if (v === 'media') mediaEnter(); else if (v === 'staff') renderStaff(); else if (v === 'tasks') renderTasks(); else if (v === 'shifts') loadShifts(); else if (v === 'calendar') renderCalendar(); else if (v === 'activity') { renderActivity(); loadActivity(); } else if (v === 'automations') { renderAutomations(); loadAutomations(); } else if (v === 'dash') loadDash(); else if (v === 'points') { renderPoints(); ptLoad(10000); }
 }
 
 /* ---------- პერიოდის ფილტრი (შეჯამება და ისტორიები) ---------- */
@@ -224,9 +224,9 @@ for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, 
 
 /* ---------- ნავიგაცია ---------- */
 // ქვედა პანელზე მხოლოდ ყოველდღიური საქმეა; დანარჩენი „მეტშია“. სათაური ერთ ადგილას, ზედა ზოლშია
-const TITLES = { orders: 'გაყიდვები', new: 'ახალი გაყიდვა', writeoff: 'ჩამოწერა', summary: 'ანგარიში', dash: 'ანგარიში', chat: 'ჩატი', tasks: 'დავალებები', media: 'ფოტოები და ვიდეოები', shifts: 'ცვლები', calendar: 'კალენდარი', activity: 'ვინ რა გააკეთა', automations: 'ავტომატიზაცია', staff: 'თანამშრომლები' };
+const TITLES = { orders: 'გაყიდვები', new: 'ახალი გაყიდვა', writeoff: 'ჩამოწერა', summary: 'ანგარიში', dash: 'ანგარიში', chat: 'ჩატი', tasks: 'დავალებები', media: 'ფოტოები და ვიდეოები', shifts: 'ცვლები', calendar: 'კალენდარი', activity: 'ვინ რა გააკეთა', automations: 'ავტომატიზაცია', staff: 'თანამშრომლები', points: 'ქულები' };
 const OWNER_VIEWS = ['dash', 'activity', 'automations'];
-const canSee = v => !((v === 'staff' && !can.users) || (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs) || (v === 'new' && !can.write) || (OWNER_VIEWS.includes(v) && !isOwner()));
+const canSee = v => !((v === 'staff' && !can.users) || (v === 'media' && !can.media) || ((v === 'writeoff' || v === 'summary') && !can.writeoffs) || (v === 'new' && !can.write) || (v === 'points' && !isOwner() && !db.points) || (OWNER_VIEWS.includes(v) && !isOwner()));
 const setTitle = t => { const h = $('#hd-title'); h.textContent = t; h.classList.toggle('long', t.length > 11); };   // გრძელი სათაური უფრო წვრილია და ორ ხაზად ეტევა ღილაკების გვერდით
 let backView = 'orders', backY = 0;   // საიდან გაიხსნა ფორმა და სად იყო გვერდი
 function show(view) {
@@ -673,7 +673,7 @@ function renderHome() {
   const tasks = db.tasks.filter(t => t.assigneeId === ME.id && t.status !== 'done' && (!t.dueAt || toDateInput(new Date(t.dueAt)) <= today))
     .sort((a, b) => (a.dueAt ? 0 : 1) - (b.dueAt ? 0 : 1) || String(a.dueAt || '').localeCompare(String(b.dueAt || '')) || a.id - b.id);
   $('#home-tasks').innerHTML = tasks.length ? `<section class="td-sec"><div class="td-h"><h3>ჩემი დავალებები</h3><span class="cnt">${tasks.length}</span></div><div class="tlist">${tasks.map(tCard).join('')}</div></section>` : '';
-  ensureClUI(); renderChecklistCard();
+  ensureClUI(); renderChecklistCard(); ptHome();
 }
 function renderOrders() {
   if (!ME) return;
@@ -1209,7 +1209,8 @@ $('#td-main').addEventListener('click', async e => {
   else if (b('[data-order]')) { $('#dlg-task').close(); openOrder(b('[data-order]').dataset.order); }
   else if (b('[data-edit-task]')) { $('#dlg-task').close(); openTaskForm(t); }
   else if (b('[data-del-task]')) {
-    if (!confirm(`წავშალოთ დავალება „${t.title}“? კომენტარები და ფოტოებიც წაიშლება.`)) return;
+    const pts = ptOn() && t.status === 'done' && t.dueAt && t.assigneeId !== t.cb && db.team.find(m => m.id === t.cb)?.role === 'owner';
+    if (!confirm(`წავშალოთ დავალება „${t.title}“? კომენტარები და ფოტოებიც წაიშლება.${pts ? ' ფლორისტს ამ დავალების ქულაც დააკლდება.' : ''}`)) return;
     const id = t.id;
     try { await api(`tasks/${id}`, { method: 'DELETE' }); dropTask(id); $('#dlg-task').close(); refreshTaskViews(); toast('დავალება წაიშალა.'); }
     catch (err) { toast(err.message); if (err.status === 404) { dropTask(id); $('#dlg-task').close(); refreshTaskViews(); } }
@@ -2091,7 +2092,7 @@ function renderChecklist() {
     return `<li class="cl-item${it.checked ? ' on' : ''}${need ? ' need' : ''}" data-id="${it.id}">
       <button type="button" class="cl-tap" data-ctoggle aria-pressed="${it.checked}"${busy || locked ? ' disabled' : ''}>
         <span class="cl-ck"><svg class="ic"><use href="#i-check"/></svg></span>
-        <span class="cl-tx"><span class="cl-t">${esc(it.text)}</span>${it.photoRequired ? `<span class="cl-req${it.photos.length ? ' got' : ''}"><svg class="ic"><use href="#i-cam"/></svg>${it.photos.length ? 'ფოტო დართულია' : 'ფოტო სავალდებულოა'}</span>` : ''}${who}</span>
+        <span class="cl-tx"><span class="cl-t">${esc(it.text)}</span>${it.photoRequired ? `<span class="cl-req${it.photos.length ? ' got' : ''}"><svg class="ic"><use href="#i-cam"/></svg>${it.photos.length ? 'ფოტო დართულია' : it.spot ? 'დღეს ამ პუნქტს ფოტო სჭირდება' : 'ფოტო სავალდებულოა'}</span>` : ''}${who}</span>
       </button>
       ${it.photoRequired || it.photos.length ? `<button type="button" class="cl-cam" data-ccam aria-label="ფოტოს დამატება"${locked || it.photos.length >= 10 ? ' hidden' : ''}><svg class="ic"><use href="#i-cam"/></svg></button>` : ''}
       ${ph}</li>`;
@@ -2268,6 +2269,221 @@ $('#clt-form').addEventListener('submit', async e => {
   finally { setBusy(btn, false, 'შენახვა'); }
 });
 $$('#dlg-more [data-act]').forEach(b => b.addEventListener('click', () => { $('#dlg-more').close(); b.dataset.act === 'cl-hist' ? openClHistory() : openClTemplates(); }));
+
+/* ---------- ფლორისტების ქულები ----------
+   ითვლის სერვერი (functions/_lib/points.js); აქ მხოლოდ ჩვენებაა. ფლორისტს მხოლოდ საკუთარი მონაცემები მოსდის.
+   db.points — { start, trialEnd, payFrom, prices } ან null, სანამ Boss არ ჩართავს (მოდის bootstrap-ით). */
+const PT = { data: null, month: null, at: 0, busy: false, open: new Set(), item: null, more: new Set() };
+const M_STEM = ['იანვრ', 'თებერვლ', 'მარტ', 'აპრილ', 'მაის', 'ივნის', 'ივლის', 'აგვისტო', 'სექტემბრ', 'ოქტომბრ', 'ნოემბრ', 'დეკემბრ'];
+const ptCase = (d, a, b) => { const s = M_STEM[Number(d.slice(5, 7)) - 1]; return `${Number(d.slice(8))} ${s}${s.endsWith('ო') ? b : a}`; };
+const ptFrom = d => ptCase(d, 'იდან', 'დან'), ptTill = d => `${ptCase(d, 'ის', 'ს')} ჩათვლით`;
+const ptPhoto = id => `/api/points/photos/${id}`;
+const ptLari = t => money(t / 100), ptHm = iso => { const d = new Date(Date.parse(iso) + 4 * 3600e3); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
+const ptDay = d => d === tbToday() ? 'დღეს' : d === ptAdd(tbToday(), -1) ? 'გუშინ' : fmtDay(d);
+const ptN = (n, w = 'ქულა') => `${n} ${w}`;
+const ptPrice = t => t % 100 ? `${t} თეთრი` : `${t / 100} ლარი`;
+const ptOn = () => !!db.points && tbToday() >= db.points.start;
+// რამე შეიცვალა, რაც ქულას ცვლის: შემდეგი ჩვენებისას თავიდან იკითხება
+function ptTouch(path) {
+  if (!/^(checklists|tasks|shifts|points)\b/.test(path)) return;
+  PT.at = 0; if (booted && ['orders', 'points'].includes(document.body.dataset.view)) ptLoad();
+}
+async function ptLoad(maxAge = 0) {
+  if (!ME || PT.busy || (PT.data && Date.now() - PT.at < maxAge) || !canSee('points')) return;
+  PT.busy = true; const m = PT.month; PT.at = Date.now();
+  try {
+    const d = await apiRaw(`points${m ? `?month=${m}` : ''}`, 'GET');
+    if (m === PT.month) { PT.data = d; PT.err = ''; }
+  } catch (e) { PT.err = e.message; }
+  PT.busy = false;
+  if (m !== PT.month || !PT.at) { ptLoad(); return; }   // შუალედში სხვა თვე აირჩიეს ან რამე მონიშნეს
+  ptPaint();
+}
+function ptPaint() { if (document.body.dataset.view === 'points') renderPoints(); else if (document.body.dataset.view === 'orders') ptHome(); }
+
+// მთავარი ეკრანის ხაზი ფლორისტისთვის
+const ptToday = () => { const d = PT.data; return d?.on && d.month === tbToday().slice(0, 7) ? d.users[0]?.days.find(x => x.date === tbToday()) || null : null; };
+function ptHome() {
+  const b = $('#home-points'); b.hidden = isOwner() || !db.points; if (b.hidden) return;
+  if (!ptOn()) { b.innerHTML = `<b>ქულების დათვლა ${ptFrom(db.points.start)} იწყება</b><svg class="ic chev"><use href="#i-chev-r"/></svg>`; return; }
+  const t = ptToday(), extra = t ? t.total - t.base : 0;
+  b.innerHTML = `<b>ჩემი ქულები</b><span class="cl-n">${PT.data ? `დღეს ${t ? t.base : 0}/${PT.data.rules.day}${extra ? ` +${extra}` : ''}` : ''}</span><svg class="ic chev"><use href="#i-chev-r"/></svg>`;
+  if (!PT.month) ptLoad(60000);
+}
+$('#home-points').onclick = () => show('points');
+
+/* --- მწკრივი: ერთი საქმე და მისი ქულა --- */
+const PT_IC = { list: 'i-check', photo: 'i-cam', task: 'i-task' };
+function ptNote(x, day) {
+  const due = x.due ? (toDateInput(new Date(x.due)) === day.date ? ptHm(x.due) : fmtWhen(x.due)) : '';
+  if (x.state === 'void') return `Boss-მა მოხსნა: ${esc(x.reason)}`;
+  if (x.state === 'ok' && x.kind === 'photo') return ptHm(x.at);
+  if (x.state === 'ok') return `${ptHm(x.at)}, ვადა ${due}`;
+  if (x.state === 'late') return `დაგვიანდა: ${toDateInput(new Date(x.at)) === day.date ? ptHm(x.at) : fmtWhen(x.at)}, ვადა ${due}`;
+  if (x.state === 'open') return `ვადა ${due}`;
+  if (x.state === 'overdue') return `ვადა გადაცდა (${due}), ახლა ${PT.data.rules.late} ქულაა`;
+  if (x.state === 'missed') return 'არ დასრულებულა';
+  if (x.state === 'boss') return 'Boss-მა მონიშნა';
+  if (x.state === 'extra') return `დღეში ${PT.data.rules.photos} ფოტო ითვლება`;
+  return day.waiting ? 'ცვლა Boss-ის თანხმობას ელოდება' : 'ამ დღეს ცვლა არ წერია';
+}
+function ptRow(x, day, uid) {
+  const got = x.pts > 0, wait = x.state === 'open' || x.state === 'overdue';
+  const val = got ? `+${x.pts}` : wait ? `+${x.state === 'overdue' ? PT.data.rules.late : x.max}` : x.state === 'void' ? `<s>+${x.lost}</s> 0` : '0';
+  return `<button type="button" class="pt-row${got ? ' on' : ''}${x.state === 'void' ? ' void' : ''}${x.state === 'late' || x.state === 'overdue' || x.state === 'missed' ? ' late' : ''}" data-pt="${x.kind}:${x.ref}" data-uid="${uid}" data-d="${day.date}">
+    <span class="pt-ic"><svg class="ic"><use href="#${x.state === 'void' ? 'i-x' : PT_IC[x.kind]}"/></svg></span>
+    <span class="pt-tx"><b>${esc(x.kind === 'photo' ? x.title : x.kind === 'list' ? `ჩეკლისტი „${x.title}“` : x.title)}</b><small>${ptNote(x, day)}</small></span><span class="pt-v">${val}</span></button>`;
+}
+const ptBar = (v, max) => `<span class="cl-bar" aria-hidden="true"><i style="width:${Math.min(100, 100 * v / max)}%"></i></span>`;
+const ptSplit = t => `<p class="pt-split"><span>ჩეკლისტი <b>${t.lists}</b></span><span>ფოტო <b>${t.photos}</b></span><span>დავალება <b>${t.tasks}</b></span></p>`;
+function ptDays(u, skipToday) {
+  const d = PT.data, days = u.days.filter(x => x.items.length && !(skipToday && x.date === d.today)), all = PT.more.has(u.id), list = all ? days : days.slice(0, isOwner() ? 3 : 7);
+  return list.map(x => { const k = `${u.id}:${x.date}`; return `<details class="pt-day" data-k="${k}"${PT.open.has(k) ? ' open' : ''}><summary><span>${esc(ptDay(x.date))}${x.trial && d.today >= d.payFrom ? '<small>მოსინჯვა</small>' : ''}</span><b>${x.total}</b><svg class="ic chev"><use href="#i-chev-r"/></svg></summary>${x.items.map(i => ptRow(i, x, u.id)).join('')}</details>`; }).join('')
+    + (days.length > list.length ? `<button type="button" class="link" data-ptmore="${u.id}">კიდევ ${days.length - list.length} დღე</button>` : '');
+}
+function ptRules(d) {
+  const r = d.rules;
+  return `<details class="card more-f"><summary><span><b>წესები</b></span><svg class="ic chev"><use href="#i-chev-r"/></svg></summary><ul class="pt-rules">
+    <li><b>ჩეკლისტი, ${r.lists} ქულა.</b> ცვლის ყველა სია ვადაში უნდა დასრულდეს. ორი სიიდან თითო ${r.lists / 2} ქულაა, დაგვიანებული კი ${r.late}. ქულას ყველა იღებს, ვინც ამ დროს ცვლაშია. ყოველ სიაში ერთი პუნქტი, დღის მიხედვით სხვადასხვა, ფოტოს ითხოვს.</li>
+    <li><b>თაიგულის ფოტო, ${r.photo} ქულა.</b> დღეში ${r.photos} ითვლება. ერთი ფოტო მეორედ არ მიიღება.</li>
+    <li><b>Boss-ის დავალება, ${r.task} ქულა.</b> ვადაში შესრულებული. დაგვიანებით ${r.late}. საკუთარი თავისთვის მიცემული დავალება არ ითვლება.</li>
+    <li><b>არ ითვლება:</b> გაყიდვა, ჩამოწერა და ჩატი. ჩამოწერა ქულას არც აკლებს.</li>
+    <li><b>ცვლა:</b> დღის დასრულების შემდეგ ჩაწერილ ან შეცვლილ ცვლაში ქულა Boss-ის თანხმობის მერე ითვლება. დასვენების დღე არაფერს აკლებს.</li>
+    <li><b>მოხსნა:</b> Boss-ს ქულის მოხსნა ${r.voidDays} დღის განმავლობაში შეუძლია და მიზეზს წერს.</li>
+    <li><b>თანხა:</b> ერთი ქულა ${ptPrice(d.price)}ა და ${ptFrom(d.payFrom)} ითვლება. მანამდე მოსინჯვაა.</li></ul></details>`;
+}
+function ptNav(d) {
+  if (d.months.length < 2) return '';
+  const i = d.months.indexOf(d.month), [y, m] = d.month.split('-');
+  return `<div class="sh-nav"><button type="button" class="icon-btn lg" data-ptm="${d.months[i - 1] || ''}" aria-label="წინა თვე"${i > 0 ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-l"/></svg></button><div class="sh-nav-mid"><b>${MONTHS[m - 1]} ${y}</b></div><button type="button" class="icon-btn lg" data-ptm="${d.months[i + 1] || ''}" aria-label="შემდეგი თვე"${i < d.months.length - 1 ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-r"/></svg></button></div>`;
+}
+// მოსინჯვის დღეები თანხაში არ შედის. თვე, რომელშიც ორივეა, თანხიან ქულებს აჩვენებს, მოსინჯვას კი ცალკე ხაზად
+function ptSum(d, us) {
+  const add = k => us.reduce((a, u) => a + u[k].points, 0), trial = add('trial'), paid = add('paid'), amount = us.reduce((a, u) => a + u.amount, 0), only = d.today < d.payFrom;
+  const label = d.closed ? 'დამტკიცებულია' : only ? `მოსინჯვა ${ptTill(d.trialEnd)}` : MONTHS[d.month.slice(5) - 1];
+  return `<div class="pt-sum"><small>${label}${us.length > 1 ? ', ყველა ერთად' : ''}</small><div><b>${ptN(only ? trial : paid)}</b>${only ? '' : `<i>${ptLari(amount)}</i>`}</div>${only ? `<p>თანხა ${ptFrom(d.payFrom)} ითვლება, ნულიდან.</p>` : trial ? `<p>მოსინჯვისას ${ptN(trial)} დაგროვდა, თანხაში არ შედის.</p>` : ''}</div>`;
+}
+function renderPoints() {
+  const box = $('#pt'), d = PT.data;
+  if (!d) { box.innerHTML = PT.err ? `<p class="muted-card">${esc(PT.err)}</p><button type="button" class="btn ghost full" data-ptretry>თავიდან ცდა</button>` : empty('⏳', 'იტვირთება…'); return; }
+  if (isOwner() && box.contains(document.activeElement) && document.activeElement.matches('input')) return;   // ახლა ივსება
+  if (!d.on) { box.innerHTML = isOwner() ? ptSetup() : ''; if (!isOwner()) show('orders'); return; }
+  const before = d.today < d.start;
+  box.innerHTML = ptNav(d) + (before ? `<div class="pt-sum"><small>ჯერ არ დაწყებულა</small><div><b>${ptFrom(d.start)}</b></div><p>პირველი ორი კვირა მოსინჯვაა. თანხა ${ptFrom(d.payFrom)} ითვლება.</p></div>` : isOwner() ? ptBoss(d) : ptMine(d)) + (isOwner() ? ptSettings(d) : '') + ptRules(d);
+}
+function ptMine(d) {
+  const u = d.users[0]; if (!u) return '';
+  const t = d.month === d.today.slice(0, 7) ? u.days.find(x => x.date === d.today) || { date: d.today, items: [], base: 0, shift: null } : null;
+  let now = '';
+  if (t) {
+    const live = t.items.filter(x => x.kind === 'photo' && x.state !== 'void').length, core = t.items.filter(x => x.kind !== 'task'), tasks = t.items.filter(x => x.kind === 'task');
+    const slots = t.shift && !t.waiting ? Array.from({ length: Math.max(0, d.rules.photos - live) }, () => `<button type="button" class="pt-row" data-ptadd><span class="pt-ic"><svg class="ic"><use href="#i-cam"/></svg></span><span class="pt-tx"><b>თაიგულის ფოტო</b><small>გადაუღეთ გაგზავნამდე</small></span><span class="pt-v">+${d.rules.photo}</span></button>`).join('') : '';
+    now = `<section class="card pt-card"><div class="td-h"><h3>დღეს</h3>${t.shift ? `<span class="cnt">${t.base}/${d.rules.day}</span>` : ''}</div>
+      ${t.shift ? ptBar(t.base, d.rules.day) : `<p class="hint">დღეს ცვლა არ გიწერიათ, ამიტომ ჩეკლისტი და ფოტო არ ითვლება. <button type="button" class="link" data-ptshift>ცვლის ჩაწერა</button></p>`}
+      ${core.map(x => ptRow(x, t, u.id)).join('')}${slots}</section>${tasks.length ? `<section class="card pt-card"><div class="td-h"><h3>Boss-ის დავალებები</h3></div>${tasks.map(x => ptRow(x, t, u.id)).join('')}</section>` : ''}`;
+  }
+  const days = ptDays(u, true);
+  return ptSum(d, d.users) + now + (days ? `<section class="card pt-card"><div class="td-h"><h3>${t ? 'წინა დღეები' : 'დღეები'}</h3></div>${days}</section>` : '');
+}
+function ptBoss(d) {
+  const recent = d.users.flatMap(u => u.days.flatMap(x => x.items.filter(i => i.kind === 'photo').map(i => ({ i, u, x })))).filter(p => (Date.parse(d.today) - Date.parse(p.x.date)) / 864e5 <= d.rules.voidDays).sort((a, b) => b.i.at.localeCompare(a.i.at));
+  const key = d.today < d.payFrom ? 'trial' : 'paid', max = Math.max(1, ...d.users.map(u => u[key].points));
+  return ptSum(d, d.users)
+    + (d.pending.length && !d.closed ? `<section class="card pt-card"><div class="td-h"><h3>დაგვიანებით ჩაწერილი ცვლა</h3><span class="cnt">${d.pending.length}</span></div><p class="hint">დღის დასრულების შემდეგ ჩაიწერა ან შეიცვალა. თუ სწორია, დაადასტურეთ და ქულები ჩაითვლება. თუ არა, შეცვალეთ ცვლებში.</p>${d.pending.map(p => `<div class="pt-pend"><span><b>${esc(p.name)}</b><small>${esc(ptDay(p.date))}, ${p.start}–${p.end}</small></span><button type="button" class="btn primary sm" data-ptok="${p.id}" data-uid="${p.userId}" data-d="${p.date}">დადასტურება</button></div>`).join('')}</section>` : '')
+    + d.users.map(u => `<section class="card pt-card"><div class="pt-user">${avatar(u.name, u.id)}<b>${esc(u.name)}</b><span>${ptN(u[key].points)}${key === 'paid' ? ` · ${ptLari(u.amount)}` : ''}</span></div>${ptBar(u[key].points, max)}${ptSplit(u[key])}${ptDays(u) || '<p class="hint">ქულა ჯერ არ არის.</p>'}</section>`).join('')
+    + (recent.length ? `<section class="card pt-card"><div class="td-h"><h3>თაიგულის ფოტოები</h3><span class="cnt">${recent.length}</span></div><div class="pt-pics">${recent.map(({ i, u, x }) => `<button type="button" class="pt-pic${i.state === 'void' ? ' void' : ''}" data-pt="photo:${i.ref}" data-uid="${u.id}" data-d="${x.date}"><span class="pth"><img loading="lazy" decoding="async" alt="" src="${ptPhoto(i.ref)}${SMALL}"></span><b>${esc(i.title)}</b><small>${esc(u.name)}, ${x.date === d.today ? '' : `${esc(ptDay(x.date))}, `}${ptHm(i.at)}</small></button>`).join('')}</div></section>` : '')
+    + (d.closed ? `<section class="card pt-card"><p class="hint">თვე დამტკიცებულია ${fmtWhen(d.closed.at)}. ფლორისტებმა შეტყობინება მიიღეს. თანხას თქვენ გადასცემთ, აპი მხოლოდ ჯამს აჩვენებს.</p><button type="button" class="btn ghost full" data-ptreopen>დამტკიცების გაუქმება</button></section>`
+      : d.canClose ? `<section class="card pt-card"><div class="td-h"><h3>თვის დასრულება</h3></div><p class="hint">დამტკიცების შემდეგ ჯამი აღარ შეიცვლება და ფლორისტებს შეტყობინება მიუვათ. თანხას თქვენ გადასცემთ.</p><button type="button" class="btn primary full" data-ptclose>${ptLari(d.users.reduce((a, u) => a + u.amount, 0))}: ვამტკიცებ</button></section>` : '');
+}
+const ptMin = d => new Date(Date.parse(tbToday() + 'T00:00:00Z') + d * 864e5).toISOString().slice(0, 10);
+const ptPlan = s => `მოსინჯვა ${ptTill(ptAdd(s, 13))}, თანხა ${ptFrom(ptAdd(s, 14))}.`;
+const ptAdd = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+function ptSetup() {
+  const s = ptMin(1) < '2027-01-04' ? '2027-01-04' : ptMin(1);
+  return `<form class="card pt-card" id="pt-start"><div class="td-h"><h3>ქულების ჩართვა</h3></div><p class="hint">დაწყებამდე გასული დღეები არ ითვლება. პირველი ორი კვირა მოსინჯვაა: ქულები ჩანს, თანხად კი არ იქცევა და მერე ნულიდან იწყება.</p>
+    <label>პირველი დღე<input type="date" id="pt-date" value="${s}" min="${ptMin(0)}" max="${ptMin(90)}" required></label><label>ერთი ქულის ფასი, თეთრი<input type="number" id="pt-tetri" value="50" min="1" max="1000" inputmode="numeric" required></label>
+    <p class="hint" id="pt-plan">${ptPlan(s)}</p><button type="submit" class="btn primary full">ჩართვა</button></form>`;
+}
+function ptSettings(d) {
+  const next = d.prices.find(p => p.from > d.today.slice(0, 7)), free = d.today < d.payFrom, before = d.today < d.start;
+  return `<details class="card more-f"><summary><span><b>ქულის ფასი</b><small>${ptPrice(d.price)}${next ? `, შემდეგი თვიდან ${ptPrice(next.tetri)}` : ''}</small></span><svg class="ic chev"><use href="#i-chev-r"/></svg></summary>
+    <form id="pt-price"><label>ერთი ქულა, თეთრი<input type="number" id="pt-tetri" value="${(next?.tetri ?? d.price)}" min="1" max="1000" inputmode="numeric" required></label><p class="hint">${free ? 'თანხა ჯერ არ ითვლება, ამიტომ ახალი ფასი მაშინვე ძალაშია.' : 'ახალი ფასი მხოლოდ მომდევნო თვიდან იმოქმედებს.'}</p><button type="submit" class="btn primary full">შენახვა</button></form>
+    ${before ? '<button type="button" class="btn danger full" data-ptoff>ჩართვის გაუქმება</button>' : ''}</details>`;
+}
+const ptSend = async (path, method, body, ok) => { try { await api('points/' + path, { method, body }); toast(ok); return true; } catch (e) { toast(e.message); PT.at = 0; ptLoad(); return false; } };
+const ptFind = (kind, ref, uid, date) => { const u = PT.data?.users.find(x => x.id === uid), day = u?.days.find(x => x.date === date); return { u, day, x: day?.items.find(i => i.kind === kind && i.ref === ref) }; };
+$('#pt').addEventListener('toggle', e => { const k = e.target.dataset?.k; if (k) PT.open[e.target.open ? 'add' : 'delete'](k); }, true);
+$('#pt').addEventListener('input', e => { if (e.target.id === 'pt-date' && e.target.value) $('#pt-plan').textContent = ptPlan(e.target.value); });
+$('#pt').addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target, tetri = Number($('#pt-tetri').value), btn = $('[type=submit]', f); btn.disabled = true;
+  const start = f.id === 'pt-start' ? $('#pt-date').value : null; document.activeElement?.blur();
+  if (await ptSend('settings', 'PUT', start ? { start, tetri } : { tetri }, start ? 'ქულები ჩაირთო. ფლორისტებს შეტყობინება მიუვათ.' : 'ფასი შენახულია.') && start) maybeSync(0);
+  btn.disabled = false;
+});
+$('#pt').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return; const s = b.dataset;
+  if ('ptretry' in s) { PT.err = ''; renderPoints(); ptLoad(); }
+  else if (s.ptm) { PT.month = s.ptm === tbToday().slice(0, 7) ? null : s.ptm; PT.data = null; renderPoints(); ptLoad(); }
+  else if (s.ptmore) { PT.more.add(Number(s.ptmore)); renderPoints(); }
+  else if ('ptadd' in s) ptAskPhoto();
+  else if ('ptshift' in s) openShiftDay(tbToday());
+  else if (s.ptok) { b.disabled = true; await ptSend('marks', 'POST', { userId: Number(s.uid), kind: 'shift', ref: Number(s.ptok), date: s.d }, 'ცვლა დადასტურდა, ქულები ჩაითვალა.'); b.disabled = false; }
+  else if ('ptclose' in s) { if (confirm('დავამტკიცოთ თვის ბონუსი?')) await ptSend('months', 'POST', { month: PT.data.month }, 'თვე დამტკიცდა.'); }
+  else if ('ptreopen' in s) { if (confirm('გავაუქმოთ დამტკიცება? ჯამი ისევ ჩანაწერებიდან დაითვლება.')) await ptSend('months/' + PT.data.month, 'DELETE', undefined, 'დამტკიცება გაუქმდა.'); }
+  else if ('ptoff' in s) { if (confirm('გავაუქმოთ ქულების ჩართვა?') && await ptSend('settings', 'PUT', { start: null }, 'ჩართვა გაუქმდა.')) maybeSync(0); }
+  else if (s.pt) {
+    const [kind, ref] = s.pt.split(':'), hit = ptFind(kind, Number(ref), Number(s.uid), s.d); if (!hit.x) return;
+    if (!isOwner() && kind === 'task') { if (taskById(ref)) openTask(ref); return; }
+    if (!isOwner() && kind === 'list') { if (clRunById(ref)) openChecklist(ref); return; }
+    ptOpenItem(hit, kind, Number(ref));
+  }
+});
+
+/* --- ერთი ჩანაწერი: ფოტო დიდად; Boss აქ ხსნის ან აბრუნებს ქულას --- */
+const PT_WHY = { photo: ['თაიგული არ ჩანს', 'ფოტო მეორდება'], list: ['საქმე გაკეთებული არ იყო', 'ფოტო არ შეესაბამება', 'ამ საქმეში არ მონაწილეობდა'], task: ['ბოლომდე არ გაკეთდა'] };
+function ptOpenItem({ u, day, x }, kind, ref) {
+  const d = PT.data, can = isOwner() && !d.closed && x.pts > 0 && (Date.parse(d.today) - Date.parse(day.date)) / 864e5 <= d.rules.voidDays, own = !isOwner() && kind === 'photo' && day.date === d.today && x.state !== 'void';
+  PT.item = { kind, ref, uid: u.id, date: day.date, markId: x.markId };
+  $('#pti-title').textContent = kind === 'list' ? `ჩეკლისტი „${x.title}“` : x.title;
+  $('#pti-body').innerHTML = `${kind === 'photo' ? `<img class="pt-big" alt="" src="${ptPhoto(ref)}">` : ''}
+    <p class="hint">${isOwner() ? `${esc(u.name)}, ` : ''}${esc(ptDay(day.date))}. ${ptNote(x, day)}. ${x.pts ? `+${ptN(x.pts)}` : 'ქულა არ ითვლება'}.</p>
+    ${isOwner() && kind !== 'photo' ? `<button type="button" class="btn ghost full" data-ptgo>${kind === 'list' ? 'ჩეკლისტის ნახვა' : 'დავალების ნახვა'}</button>` : ''}
+    ${can ? `<div class="od-sec">რატომ უნდა მოიხსნას?</div><div class="pt-why">${PT_WHY[kind].map(w => `<button type="button" data-why="${w}">${w}</button>`).join('')}</div><label>მიზეზი<input id="pti-why" maxlength="200" enterkeyhint="done" placeholder="ფლორისტი ამას დაინახავს"></label><button type="button" class="btn danger full" data-ptvoid>${ptN(x.pts, 'ქულის')} მოხსნა</button>` : ''}
+    ${isOwner() && x.state === 'void' && !d.closed ? '<button type="button" class="btn primary full" data-ptback>ქულის დაბრუნება</button>' : ''}
+    ${own ? '<button type="button" class="btn danger full" data-ptdel>ფოტოს წაშლა</button>' : ''}`;
+  $('#dlg-pti').showModal();
+}
+$('#pti-body').addEventListener('click', async e => {
+  const b = e.target.closest('button'), i = PT.item; if (!b || !i) return; const s = b.dataset, close = () => $('#dlg-pti').close();
+  if (s.why) { $('#pti-why').value = s.why; $$('#pti-body [data-why]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }
+  else if ('ptgo' in s) { close(); if (i.kind === 'list') openDashChecklist(i.ref); else openDashTask(i.ref); }
+  else if ('ptvoid' in s) {
+    const reason = $('#pti-why').value.trim(); if (!reason) { toast('ჯერ მიზეზი აირჩიეთ ან ჩაწერეთ.'); return; }
+    b.disabled = true; if (await ptSend('marks', 'POST', { userId: i.uid, kind: i.kind, ref: i.ref, date: i.date, reason }, 'ქულა მოიხსნა.')) close(); b.disabled = false;
+  }
+  else if ('ptback' in s) { b.disabled = true; if (await ptSend('marks/' + i.markId, 'DELETE', undefined, 'ქულა დაბრუნდა.')) close(); b.disabled = false; }
+  else if ('ptdel' in s) { if (confirm('წავშალოთ ფოტო?') && await ptSend('photos/' + i.ref, 'DELETE', undefined, 'ფოტო წაიშალა.')) close(); }
+});
+
+/* --- თაიგულის ფოტო: ჯერ სახელი, მერე კამერა --- */
+async function ptAskPhoto() {
+  await loadStock(300000);
+  const names = [...new Set(STOCK.bouquets.map(b => b.name))].sort((a, b) => a.localeCompare(b));
+  $('#ptp-name').innerHTML = `<option value="">აირჩიეთ თაიგული</option>${names.map(n => `<option>${esc(n)}</option>`).join('')}<option value="*">სხვა თაიგული…</option>`;
+  if (!names.length) $('#ptp-name').value = '*';
+  $('#ptp-own').value = ''; ptpSync(); $('#dlg-ptp').showModal();
+}
+const ptpSync = () => { $('#ptp-own-l').hidden = $('#ptp-name').value !== '*'; };
+const ptpName = () => $('#ptp-name').value === '*' ? $('#ptp-own').value.trim() : $('#ptp-name').value;
+$('#ptp-name').onchange = ptpSync;
+$('#ptp-go').onclick = () => { if (!ptpName()) { toast('ჯერ თაიგული აირჩიეთ.'); return; } $('#ptp-input').click(); };
+$('#ptp-input').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const b = $('#ptp-go'); b.disabled = true; toast('ფოტო იტვირთება…');
+  try { await sendPhoto('points/photos', f, { bouquet: ptpName() }); $('#dlg-ptp').close(); toast(`ფოტო დაემატა: +${PT.data?.rules?.photo ?? 2} ქულა.`); }
+  catch (err) { toast(err.message); }
+  b.disabled = false; PT.at = 0; ptLoad();
+};
 
 /* ---------- ცვლების განრიგი ---------- */
 const SH = { week: null, shifts: [], presets: [], loaded: false, who: 'all', ready: false, editing: null, preEdit: null };
@@ -3476,7 +3692,7 @@ function openAutoForm(r) {
 // სერვერი ქმნის: ყველა ამბავი ყველას ეცნობება საკუთარი ქმედების გარდა (functions/_lib/notify.js). ტელეფონზე ჩართვა push.js-შია.
 // განახლება: ყოველ წუთში (ხილულ გვერდზე) და გვერდზე დაბრუნებისას.
 const NT = { items: [], more: false, unread: 0, at: 0, loading: false };
-const NT_ICON = { order: 'i-list', task: 'i-task', chat: 'i-chat', mention: 'i-at', heart: 'i-heart', shift: 'i-users', writeoff: 'i-waste', media: 'i-media', checklist: 'i-check', automation: 'i-bolt' };
+const NT_ICON = { order: 'i-list', task: 'i-task', chat: 'i-chat', mention: 'i-at', heart: 'i-heart', points: 'i-star', shift: 'i-users', writeoff: 'i-waste', media: 'i-media', checklist: 'i-check', automation: 'i-bolt' };
 const ntIcon = k => NT_ICON[k] || NT_ICON[String(k).split('_')[0]] || 'i-bell';
 function ntAgo(iso) {
   const d = new Date(iso); if (isNaN(d)) return '';

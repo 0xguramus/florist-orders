@@ -73,6 +73,13 @@ const SCHEMA = [
   // v17: გულები ჩატში. ერთი მწკრივი = ერთი ადამიანი ერთ შეტყობინებაზე, ამიტომ ორჯერ ვერ დაითვლება. active = 0 — მოხსნა (მწკრივი რჩება: changed_at-ით დანარჩენებიც იგებენ, notified_at-ით ავტორს მეორედ აღარ ეცნობება)
   `CREATE TABLE IF NOT EXISTS chat_hearts (message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, active INTEGER NOT NULL DEFAULT 1, changed_at TEXT NOT NULL DEFAULT (datetime('now')), notified_at TEXT, PRIMARY KEY (message_id, user_id))`,
   `CREATE INDEX IF NOT EXISTS idx_chat_hearts_changed ON chat_hearts(changed_at)`,
+  // v18: ფლორისტების ქულები (იხ. _lib/points.js). ქულა ცალკე არ იწერება: ჩეკლისტის, დავალების, ფოტოსა და ცვლის ჩანაწერებიდან ითვლება.
+  // აქ მხოლოდ ისაა, რაც სხვაგან არ არსებობს: თაიგულის ფოტო, Boss-ის გადაწყვეტილება (void — ქულის მოხსნა, ok — დაგვიანებით ჩაწერილი ცვლის დადასტურება) და დამტკიცებული თვე.
+  `CREATE TABLE IF NOT EXISTS bouquet_photos (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL, name TEXT NOT NULL, media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE, hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE INDEX IF NOT EXISTS idx_bouquet_photos_date ON bouquet_photos(date, user_id)`,
+  `CREATE TABLE IF NOT EXISTS point_marks (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL CHECK (kind IN ('list','photo','task','shift')), ref INTEGER NOT NULL, mark TEXT NOT NULL CHECK (mark IN ('void','ok')), date TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (user_id, kind, ref))`,
+  `CREATE INDEX IF NOT EXISTS idx_point_marks_date ON point_marks(date)`,
+  `CREATE TABLE IF NOT EXISTS point_months (month TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), lists INTEGER NOT NULL, photos INTEGER NOT NULL, tasks INTEGER NOT NULL, points INTEGER NOT NULL, price INTEGER NOT NULL, amount INTEGER NOT NULL, approved_by INTEGER REFERENCES users(id), approved_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (month, user_id))`,
   // v14: ავტომატიზაციები. trigger: order_created | order_status (status-ით); action: assign | notify | task. automation_fired — რომელ შეკვეთაზე უკვე შესრულდა.
   `CREATE TABLE IF NOT EXISTS automations (id INTEGER PRIMARY KEY AUTOINCREMENT, trigger TEXT NOT NULL CHECK (trigger IN ('order_created','order_status')), status TEXT, shop TEXT CHECK (shop IN ('mono','friends')), delivery TEXT CHECK (delivery IN ('delivery','pickup')), action TEXT NOT NULL CHECK (action IN ('assign','notify','task')), user_id INTEGER REFERENCES users(id), task_title TEXT NOT NULL DEFAULT '', task_due_min INTEGER, active INTEGER NOT NULL DEFAULT 1, created_by INTEGER REFERENCES users(id), updated_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE TABLE IF NOT EXISTS automation_fired (automation_id INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (automation_id, order_id))`,
@@ -90,7 +97,9 @@ const COLUMNS = [['orders', 'created_by', U], ['orders', 'updated_by', U], ['wri
   ['orders', 'recipient_phone', `TEXT NOT NULL DEFAULT ''`], ['orders', 'delivery', 'TEXT'], ['orders', 'address', `TEXT NOT NULL DEFAULT ''`], ['orders', 'due_end', 'TEXT'],
   ['orders', 'paid', 'INTEGER'], ['orders', 'card_text', `TEXT NOT NULL DEFAULT ''`],
   // v15: ყვავილის შესაბამისი პროდუქტი FlowApp-ში (იხ. _lib/stock.js)
-  ['flowers', 'stock_id', 'TEXT']];
+  ['flowers', 'stock_id', 'TEXT'],
+  // v18: spot = 1 — პუნქტი, რომელსაც ამ დღეს ფოტო შემთხვევითი არჩევით სთხოვეს (ქულები)
+  ['checklist_run_items', 'spot', 'INTEGER NOT NULL DEFAULT 0']];
 async function addColumns(db) {
   for (const [table, col, def] of COLUMNS) {
     const has = await db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).bind(col).first();
@@ -141,7 +150,7 @@ async function seedShiftPresets(db) {
 }
 
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
-export const SCHEMA_VERSION = '17';
+export const SCHEMA_VERSION = '18';
 
 let ready = null; // per-isolate memo
 // ვერსიის შემოწმება სხვა მოთხოვნასთან ერთად, ერთ batch-ში (იხ. _middleware.js), რომ ბაზამდე ცალკე გზა არ დასჭირდეს

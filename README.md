@@ -18,6 +18,14 @@ This section describes the app as it works now. The phase and part sections furt
 - **Automations**: when a sale is recorded or its state changes, notify somebody or create a task.
 - The simplification itself changed no schema; the stock link below added one nullable column (v15).
 
+### Florists' points (schema v18)
+- **Off until the owner turns it on** („მეტი“ → „ქულები“: first day and price). While `meta.points` is missing, florists see nothing new and checklists are created exactly as before.
+- **Rules** (constants in `functions/_lib/points.js`): at most 10 a day. 6 for the checklists of the shift finished on time (3+3 when the shift has two), shared by everybody whose shift covers the deadline (or ends up to 60 minutes before it); a late list gives 1. 2 for a bouquet photo, two a day. Outside the ten: 5 for a task from the owner done by its deadline, 1 if late. Sales, write-offs, chat and tasks people give themselves give nothing, and nothing is ever negative.
+- **Nothing is stored per point.** `compute()` derives every point from the existing rows on each read, so an unticked item or a deleted photo corrects itself. Stored: `bouquet_photos`, `point_marks` (`void` = taken back with a reason, `ok` = a late-entered shift confirmed) and `point_months` (approved totals, frozen).
+- **Against gaming**: each new list asks for one photo of an item picked at random (`checklist_run_items.spot`); the owner can take a point back for 3 days; a shift a florist writes or changes after its day counts only after the owner confirms it; the same photo file is refused twice; a list ticked only by the owner gives nothing.
+- **Money**: the first 14 days are a trial, shown but never paid, and are not carried over. After that points × price of the month. A new price applies from the next month. The owner approves a month once it is over; the app never pays anything.
+- **Visibility**: a florist gets only their own data from `GET /api/points`. Points news goes to that florist or to the owner, never to the other florist (the one exception to "everybody hears everything").
+
 ### Flowers and stock from FlowApp (read only, schema v15)
 - **FlowApp owns the flower list.** The sale and write-off forms offer exactly what FlowApp's own sale form offers: active positions except services, under FlowApp's names, in-stock first with quantities. Whatever is added, renamed or switched off there follows here by itself; there is nothing to map.
 - **How**: `GET /api/stock` reads FlowApp and `syncFlowers()` brings our `flowers` table in line. `flowers.stock_id` = FlowApp product id. Rows without it are our own list from before; they stay in the database for old records but are no longer offered. Adding, renaming and deleting flowers here answers 409 while FlowApp is connected.
