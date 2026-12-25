@@ -22,7 +22,7 @@ async function setup() {
 test('the frequent reads make one trip to the database, and only SELECTs run before the session is confirmed', async () => {
   const { t, owner, florist, trips } = await setup();
   await t.call(owner, 'POST', '/api/chat/messages', { body: { ch: 'all', body: 'x' } });
-  for (const p of ['bootstrap', 'chat', 'notifications', 'chat/messages?ch=all', 'chat/messages?ch=all&after=0&since=2020-01-01%2000:00:00', 'shifts']) {
+  for (const p of ['bootstrap', 'chat', 'notifications', 'chat/messages?ch=all', 'chat/messages?ch=all&after=0&since=2020-01-01%2000:00:00', 'shifts', 'points']) {
     const r = await trips(florist, 'GET', '/api/' + p);
     assert.equal(r.status, 200, p); assert.equal(r.n, 1, p);
     for (const q of r.sql.flat()) assert.match(q, /^\s*SELECT\b/, p);

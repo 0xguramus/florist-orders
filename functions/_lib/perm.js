@@ -9,6 +9,7 @@
 //   tasks   everyone sees all tasks and comments; owner creates/assigns/edits/deletes anything; florist creates for themselves or for the owner, changes status of their own or unassigned tasks, deletes only their own
 //   checklists  florists see and tick the ones meant for florists; the owner sees all and manages templates and history
 //   shifts  everyone sees the schedule; florist adds, edits and deletes only their own shifts; owner manages everyone's, plus copy-week and presets
+//   points  a florist sees only their own points and adds bouquet photos; the owner sees everyone's, takes points back, approves the month
 //   chat    everyone
 //   notifications  everyone, own only (handlers filter by user_id)
 //   activity, automations, dashboard   owner
@@ -63,6 +64,17 @@ const RULES = [
   ['POST', /^\/api\/checklists\/templates$/, OWNER],
   ['PUT', /^\/api\/checklists\/templates\/[^/]+$/, OWNER],
   ['DELETE', /^\/api\/checklists\/templates\/[^/]+$/, OWNER],
+
+  // ქულები: ფლორისტი მხოლოდ საკუთარს ხედავს და თაიგულის ფოტოს ამატებს (handler-ები ამოწმებენ scope-ს); დანარჩენი — მფლობელი
+  ['GET', /^\/api\/points$/, OWN],
+  ['POST', /^\/api\/points\/photos$/, { florist: 'own' }],
+  ['GET', /^\/api\/points\/photos\/[^/]+$/, OWN],
+  ['DELETE', /^\/api\/points\/photos\/[^/]+$/, { florist: 'own' }],
+  ['PUT', /^\/api\/points\/settings$/, OWNER],
+  ['POST', /^\/api\/points\/marks$/, OWNER],
+  ['DELETE', /^\/api\/points\/marks\/[^/]+$/, OWNER],
+  ['POST', /^\/api\/points\/months$/, OWNER],
+  ['DELETE', /^\/api\/points\/months\/[^/]+$/, OWNER],
 
   // გუნდის ჩატი: ყველა თანამშრომელი
   ['GET', /^\/api\/chat$/, ALL],

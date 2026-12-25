@@ -195,3 +195,23 @@ CREATE TABLE IF NOT EXISTS shifts (
 );
 CREATE INDEX IF NOT EXISTS idx_shifts_date ON shifts(date, shop);
 CREATE INDEX IF NOT EXISTS idx_shifts_user ON shifts(user_id, date);
+
+-- ===== florists' points (schema v18; also checklist_run_items.spot INTEGER NOT NULL DEFAULT 0; settings in meta, key 'points') =====
+CREATE TABLE IF NOT EXISTS bouquet_photos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL, name TEXT NOT NULL,
+  media_id INTEGER NOT NULL UNIQUE REFERENCES media(id) ON DELETE CASCADE, hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_bouquet_photos_date ON bouquet_photos(date, user_id);
+CREATE TABLE IF NOT EXISTS point_marks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('list','photo','task','shift')), ref INTEGER NOT NULL, mark TEXT NOT NULL CHECK (mark IN ('void','ok')),
+  date TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE (user_id, kind, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_point_marks_date ON point_marks(date);
+CREATE TABLE IF NOT EXISTS point_months (
+  month TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id),
+  lists INTEGER NOT NULL, photos INTEGER NOT NULL, tasks INTEGER NOT NULL, points INTEGER NOT NULL, price INTEGER NOT NULL, amount INTEGER NOT NULL,
+  approved_by INTEGER REFERENCES users(id), approved_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (month, user_id)
+);

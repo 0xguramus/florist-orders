@@ -76,7 +76,7 @@ export async function insertMedia(db, env, { key, thumbKey = null, mime, kind, n
 // ფაილები, რომლებიც დავალებას ან ჩეკლისტს ეკუთვნის, საერთო საცავში არ ჩანს: მათ ნახვა/შეცვლა/წაშლა მხოლოდ საკუთარი
 // მისამართით (/api/tasks/:id/photos/:mid, /api/checklists/items/:id/photos/:mid) და იქაური უფლებებით შეიძლება.
 // ახალი „მფლობელი“ ცხრილი (მაგ. ჩატი) აქ უნდა დაემატოს.
-export const LINK_TABLES = ['task_media', 'checklist_media', 'chat_media'];
+export const LINK_TABLES = ['task_media', 'checklist_media', 'chat_media', 'bouquet_photos'];
 export const galleryOnly = (col = 'm.id') => LINK_TABLES.map(t => `${col} NOT IN (SELECT media_id FROM ${t})`).join(' AND ');
 
 // საცავის (გალერეის) ფაილი; სხვა რამეზე მიბმული ფაილისთვის — 404, თითქოს არ არსებობს

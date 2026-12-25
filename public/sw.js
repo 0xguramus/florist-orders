@@ -3,7 +3,7 @@
 // ახალი ვერსია: CACHE-ის ნომერი = ?v=N (ტესტი ამოწმებს). install ჯერ ახალ ჩარჩოს და მის ფაილებს ბოლომდე იწერს, მერე ცვლის ძველს;
 // გახსნილ გვერდს install.js გადატვირთავს, როცა ეს არაფერს აფუჭებს. გასვლისას ჩარჩოც იშლება (app.js, clearCache).
 // გამონაკლისი ფოტოებია (იხ. PHOTOS). საცავის ორიგინალები, ვიდეოები და Range მოთხოვნები არასოდეს იქეშება.
-const CACHE = 'ft-static-v49';
+const CACHE = 'ft-static-v50';
 async function saveShell() {
   const c = await caches.open(CACHE), res = await fetch('/', { cache: 'no-store', credentials: 'same-origin' });
   if (!res.ok || res.redirected || !/text\/html/.test(res.headers.get('content-type') || '')) return;   // გასულია: შესვლის გვერდს ჩარჩოდ არ ვინახავთ
@@ -20,7 +20,7 @@ self.addEventListener('activate', e => e.waitUntil(
 // ფოტოები (ჩატი, დავალებები, ჩეკლისტები, საცავის მინიატურები): ერთხელ ჩატვირთული ტელეფონში რჩება და აპის გახსნისას თავიდან აღარ იწერება.
 // ფოტო არასოდეს იცვლება. ინახება მხოლოდ ბოლომდე მოსული ფაილი; თუ კავშირი შუა გზაში გაიჭედა, მოთხოვნა თავიდან იგზავნება. გასვლისას ყველა იშლება (app.js, dropShell).
 const PHOTOS = 'ft-photos-v1', KEEP = 160, STALL = 9000, busy = new Map();
-const isPhoto = p => /^\/api\/(chat\/messages|tasks|checklists\/items)\/\d+\/photos\/\d+$/.test(p) || /^\/api\/media\/\d+\/thumb$/.test(p);
+const isPhoto = p => /^\/api\/(chat\/messages|tasks|checklists\/items)\/\d+\/photos\/\d+$/.test(p) || /^\/api\/(media\/\d+\/thumb|points\/photos\/\d+)$/.test(p);
 async function whole(url) {   // STALL ms-ით გაჩერებული ჩამოტვირთვა წყდება
   const ac = new AbortController(); let t;
   const tick = () => { clearTimeout(t); t = setTimeout(() => ac.abort(), STALL); };

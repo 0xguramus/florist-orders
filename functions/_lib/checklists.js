@@ -3,6 +3,7 @@ import { HttpError, forbidden } from './db.js';
 import { removeMediaRows } from './media.js';
 import { ROLES } from './perm.js';
 import { SHOP } from './shop.js';
+import { loadCfg, countsOn } from './points-cfg.js';
 
 export const MAX_ITEMS = 30, MAX_ITEM_PHOTOS = 10;
 export const isMgr = u => u.role === 'owner';
@@ -63,12 +64,18 @@ async function createRuns(db, date, [t, r]) {
     // პუნქტების ასლი — მხოლოდ თუ ეგზემპლარს ჯერ პუნქტები არ აქვს (ერთდროული მოთხოვნების დროს არ გაორმაგდება)
     stmts.push(db.prepare(`INSERT INTO checklist_run_items (run_id, position, text, photo_required) SELECT r.id, i.position, i.text, i.photo_required FROM checklist_runs r JOIN checklist_items i ON i.template_id = r.template_id WHERE r.template_id = ?1 AND r.date = ?2 AND r.shop = ?3 AND NOT EXISTS (SELECT 1 FROM checklist_run_items x WHERE x.run_id = r.id) ORDER BY i.position`).bind(tp.id, date, SHOP));
   }
-  if (stmts.length) await db.batch(stmts);
+  if (stmts.length) {
+    await db.batch(stmts);
+    // ქულების დღეებში ყოველ ახალ სიაში ერთი შემთხვევითი პუნქტი ფოტოსაც ითხოვს (ერთხელ, სიის შექმნისას)
+    if (countsOn(await loadCfg(db), date)) await db.prepare(`UPDATE checklist_run_items SET spot = 1, photo_required = 1 WHERE id IN (
+      SELECT (SELECT i.id FROM checklist_run_items i WHERE i.run_id = r.id AND i.photo_required = 0 ORDER BY random() LIMIT 1) FROM checklist_runs r
+      WHERE r.date = ?1 AND r.due_time IS NOT NULL AND NOT EXISTS (SELECT 1 FROM checklist_run_items x WHERE x.run_id = r.id AND (x.spot = 1 OR x.checked = 1)))`).bind(date).run();
+  }
   return stmts.length > 0;
 }
 
 const iso = v => v ? String(v).replace(' ', 'T') + 'Z' : null;
-export const itemOut = (i, photos = []) => ({ id: i.id, text: i.text, photoRequired: !!i.photo_required, checked: !!i.checked, byId: i.checked_by ?? null, by: i.by_name ?? null, at: iso(i.checked_at), photos });
+export const itemOut = (i, photos = []) => ({ id: i.id, text: i.text, photoRequired: !!i.photo_required, spot: !!i.spot, checked: !!i.checked, byId: i.checked_by ?? null, by: i.by_name ?? null, at: iso(i.checked_at), photos });
 export const RUN_COLS = `r.id, r.template_id, r.date, r.name, r.start_time, r.due_time, r.roles`;
 const runOut = (r, items) => ({ id: r.id, templateId: r.template_id ?? null, date: r.date, name: r.name, start: r.start_time ?? null, due: r.due_time ?? null, roles: String(r.roles).split(','),
   items, total: items.length, done: items.filter(i => i.checked).length });
@@ -76,7 +83,7 @@ const runOut = (r, items) => ({ id: r.id, templateId: r.template_id ?? null, dat
 // ეგზემპლარები (პუნქტებითა და ფოტოებით) კონკრეტული წესით: where — SQL r-ზე
 const whereStmts = (db, where, binds) => [
   db.prepare(`SELECT ${RUN_COLS}, COALESCE(t.sort, 99) AS srt FROM checklist_runs r LEFT JOIN checklist_templates t ON t.id = r.template_id WHERE ${where} ORDER BY srt, r.id`).bind(...binds),
-  db.prepare(`SELECT i.id, i.run_id, i.text, i.photo_required, i.checked, i.checked_by, u.name AS by_name, i.checked_at FROM checklist_run_items i JOIN checklist_runs r ON r.id = i.run_id LEFT JOIN users u ON u.id = i.checked_by WHERE ${where} ORDER BY i.run_id, i.position`).bind(...binds),
+  db.prepare(`SELECT i.id, i.run_id, i.text, i.photo_required, i.spot, i.checked, i.checked_by, u.name AS by_name, i.checked_at FROM checklist_run_items i JOIN checklist_runs r ON r.id = i.run_id LEFT JOIN users u ON u.id = i.checked_by WHERE ${where} ORDER BY i.run_id, i.position`).bind(...binds),
   db.prepare(`SELECT cm.item_id, cm.media_id FROM checklist_media cm JOIN checklist_run_items i ON i.id = cm.item_id JOIN checklist_runs r ON r.id = i.run_id WHERE ${where} ORDER BY cm.media_id`).bind(...binds),
 ];
 const loadWhere = async (db, where, binds) => runsFrom(await db.batch(whereStmts(db, where, binds)));
