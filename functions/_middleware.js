@@ -65,7 +65,7 @@ export async function onRequest(ctx) {
         if (!fresh || noteSchema(res.shift().results[0]?.value)) { u = res.shift().results[0] ?? null; if (pre.length) ctx.data.pre = res; }
       } catch (e) { console.error('preload', e); }   // მაგ. სქემა ჯერ ძველია — ქვემოთ ჩვეულებრივი გზით
     }
-    if (u === undefined) { await ensureSchema(env); u = await userStmt().first(); }
+    if (u === undefined) { await ensureSchema(env, ctx.waitUntil && (p => ctx.waitUntil(p))); u = await userStmt().first(); }
     return u && u.active && u.session_ver === t.ver ? u : null;
   };
   const unavailable = e => {

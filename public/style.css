@@ -518,14 +518,6 @@ textarea::placeholder{color:var(--mu);opacity:.85}
 /* ---------- ჩეკლისტები ---------- */
 :root{--cl-done:#1f7a4c}
 @media (prefers-color-scheme:dark){:root{--cl-done:#5fc08f}}
-.cl-card{background:var(--card);border-radius:var(--r);padding:14px;margin-bottom:14px;box-shadow:var(--sh);border-left:5px solid var(--bd)}
-.cl-card[hidden]{display:none}
-.cl-card.late{border-left-color:var(--due-late)}
-.cl-card.soon{border-left-color:var(--due-soon)}
-.cl-card.done{border-left-color:var(--cl-done)}
-.cl-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
-.cl-h h3{margin:0;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px}
-.cl-h h3 .ic{width:20px;height:20px;color:var(--ac)}
 .cl-n{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--tx);white-space:nowrap}
 .cl-bar{display:block;height:8px;border-radius:999px;background:var(--field);overflow:hidden}
 .cl-bar>i{display:block;height:100%;width:0;border-radius:999px;background:var(--ac);transition:width .3s}
@@ -597,8 +589,6 @@ textarea::placeholder{color:var(--mu);opacity:.85}
 .cte-row .icon-btn.cte-ph.on{background:var(--ac);color:var(--ac-tx)}
 .clte-items+.btn{margin-bottom:6px}
 .cl-win{display:block;margin-top:6px;font-size:13px;font-weight:600;color:var(--mu)}
-.cl-card .cl-row{min-height:0;padding:10px 12px}
-.cl-card .cl-top{margin-bottom:6px}
 
 /* ---------- ცვლების განრიგი ---------- */
 .sh-nav{display:flex;align-items:center;gap:8px;margin-bottom:12px}
@@ -897,7 +887,6 @@ body.in-thread>#toast{bottom:calc(var(--kb) + var(--safe-b) + 84px)}
 #nt-more{margin-top:8px}
 
 /* კალენდარი */
-.cal-who{max-width:260px}
 .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;background:var(--card);box-shadow:var(--sh);border-radius:var(--r,16px);padding:8px}
 .cal-wd{text-align:center;font-size:11px;font-weight:600;color:var(--mu);padding:2px 0 4px}
 .cal-c{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;min-height:54px;padding:6px 2px;border:0;border-radius:10px;background:none;color:var(--tx);font:inherit}
@@ -962,11 +951,7 @@ body.in-thread>#toast{bottom:calc(var(--kb) + var(--safe-b) + 84px)}
 .more-f>.grid2{margin-bottom:14px}
 .more-f>.grid2:last-child{margin-bottom:0}
 #card-client>.grid2>label{margin-bottom:0}
-.cl-card.fold{padding:4px 14px}
-.cl-fold{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;border:0;background:none;padding:0;font:inherit;text-align:left}
-.cl-fold b{flex:1;font-size:15px;font-weight:700}
 .cl-late{font-size:13px;font-weight:600;color:var(--red)}
-.cl-card.fold .cl-rows{margin-bottom:10px}
 
 /* გაყიდვები (ერთი მაღაზია, ორი მდგომარეობა) */
 .seg-n{display:inline-block;min-width:20px;margin-left:6px;padding:1px 6px;border-radius:999px;background:var(--warn-bg);color:var(--warn-tx);font-size:12px;font-weight:700}
@@ -1034,7 +1019,6 @@ body[data-view=new] main{padding-bottom:0}
 .sale.wo{cursor:default}
 .sale.wo .sl-items b{color:var(--red)}
 .sale .rm{width:44px;height:44px;margin:-6px -10px -6px 0}
-.cl-card.fold{margin-bottom:18px}
 
 /* ყვავილების არჩევა */
 .rows .row{gap:8px;margin:0;padding:8px 0;border-bottom:1px solid var(--bd-2)}
@@ -1239,3 +1223,64 @@ dialog .dlg::after{content:"";display:block;height:18px}
 #pti-body .btn.full{margin-top:8px;box-shadow:none}
 #pti-body .btn.ghost{background:var(--field)}
 #ptp-own-l[hidden]{display:none}
+
+/* ---------- დახვეწა 3: ერთნაირი ბარათები, მდგომარეობები, ცვლები ---------- */
+/* ვერ ჩაიტვირთა / იტვირთება: ყველგან ერთნაირად ჩანს და ცარიელ სიას არ ჰგავს */
+.loading{margin:0;padding:28px 12px;text-align:center;font-size:15px;color:var(--mu)}
+.fail{padding:22px 16px;text-align:center;font-size:15px;line-height:1.45;color:var(--mu)}
+.fail p{margin:0 0 12px}
+li>.fail,.bk-f .fail{width:100%;padding:10px 0}
+.btn.sm.ghost{color:var(--tx)}
+.fail .btn.sm.ghost{background:var(--ac-2);color:var(--ac)}
+
+/* მთავარი: ფლორისტს დაუსრულებელი ჩეკლისტი პირველი ხვდება, Boss-ს კი გაყიდვების შემდეგ */
+#home{display:flex;flex-direction:column}
+#home>.day-card{order:-2}
+body[data-role=florist] #td-cl:not(.done){order:-1}
+.home-pt{border:0;border-radius:var(--r);background:var(--card);box-shadow:var(--sh);margin-bottom:18px;padding:4px 16px}
+.home-pt .cl-n{font-weight:600}
+.cl-line{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:9px 16px;border:0;background:none;font:inherit;color:var(--tx);text-align:left}
+.cl-line+.cl-line{border-top:1px solid var(--bd-2)}
+.cl-line:active{background:var(--field)}
+.cl-dot{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--bd);display:grid;place-items:center;color:transparent}
+.cl-dot .ic{width:16px;height:16px;stroke-width:3}
+.cl-line.done .cl-dot{background:var(--cl-done);border-color:var(--cl-done);color:var(--card)}
+.cl-line.late .cl-dot{border-color:var(--due-late)}
+.cl-line.soon .cl-dot{border-color:var(--due-soon)}
+.cl-lt{flex:1;min-width:0}
+.cl-lt b{display:block;font-size:16px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.cl-lt small{display:block;font-size:14px;line-height:1.35;color:var(--mu)}
+.cl-line.late small{color:var(--due-late);font-weight:600}
+.cl-line.soon small{color:var(--due-soon);font-weight:600}
+.cl-line .chev{width:18px;height:18px;color:var(--mu)}
+.sl-by{color:var(--mu);white-space:nowrap}
+#od-body>.btn.full,#od-body .td-actions{margin-top:14px}
+#od-body .td-actions+.btn.full{margin-top:8px}
+#od-body .meta:empty{display:none}
+
+/* ცვლები */
+.sh-past{margin-top:4px}
+.sh-past>summary{display:flex;align-items:center;gap:10px;min-height:52px;margin-bottom:10px;padding:0 14px;border-radius:16px;background:var(--card);box-shadow:var(--sh);list-style:none;cursor:pointer}
+.sh-past>summary::-webkit-details-marker{display:none}
+.sh-past>summary b{flex:1;font-size:15px;font-weight:600}
+.sh-past>summary .cnt{background:none;color:var(--mu);padding:0;font-weight:600}
+.sh-past>summary .chev{width:18px;height:18px;color:var(--mu);transition:transform .15s}
+.sh-past[open]>summary .chev{transform:rotate(90deg)}
+.sh-mob .sh-chip{min-height:46px}
+#shf-presets,#shr-presets{background:none;box-shadow:none;padding:0;gap:8px;flex-wrap:wrap;overflow:visible}
+#shf-presets .chip,#shr-presets .chip{flex:1 1 30%;min-width:96px;min-height:52px;padding:6px 8px;background:var(--field);color:var(--tx);white-space:normal;line-height:1.25}
+#shf-presets .chip small,#shr-presets .chip small{display:block;font-size:13px;font-weight:500;color:var(--mu)}
+#shf-presets .chip.active,#shr-presets .chip.active{background:var(--ac);color:var(--ac-tx)}
+#shf-presets .chip.active small,#shr-presets .chip.active small{color:inherit;opacity:.9}
+
+/* ვიწრო ეკრანი: ფილტრების მწკრივი გვერდს აღარ აგანიერებს */
+.seg button{min-width:0}
+#act-filter button{flex:1 1 auto;padding:10px 6px;font-size:13.5px}
+@media(max-width:350px){#act-filter button{font-size:12.5px;padding:10px 3px}}
+.tgroup>summary{min-height:44px}
+
+/* დღის ანგარიში: ზოლები ერთ სვეტში დგას და ერთმანეთს ედრება */
+.dash-fl{display:grid;grid-template-columns:minmax(0,9.5em) 1fr 2.4em;font-size:14px}
+.dash-fl span:first-child{overflow-wrap:anywhere;line-height:1.3}
+.dash-fl b{margin:0;text-align:right}
+.icon-btn:disabled{opacity:.4;cursor:default}

@@ -65,7 +65,7 @@ npx wrangler pages dev public --d1 DB=florist-local --binding APP_PASSWORD=test 
 - **Photos are light and stay on the phone**: chat, task and checklist photos are uploaded together with a small JPEG (≤ 720 px; the last `t` bytes of the body, stored under `t/`, `media.thumb_key`). Lists and bubbles ask for `?s=1` and get the small one, the opened photo is the original; older photos have no small version and come whole. `sw.js` keeps complete photos in `ft-photos-v1` (newest 160), restarts a download that stops for 9 s and never keeps half a file; signing out deletes them.
 - **Releasing a frontend change**: bump `?v=N` in index.html and login.html **and** `CACHE` in sw.js to the same number (a test checks). The new worker stores the whole new version first and then takes over; an open page reloads itself only when nothing can be lost (`install.js`), otherwise the next opening shows it.
 - `app.js` / `style.css` are requested with `?v=N` and served `immutable` for a year, like the fonts, so **bump `v` in index.html and login.html on every frontend change**. They contain no data and are public so the login page can prefetch them. All data stays behind `/api` auth.
-- Schema migration runs once per isolate and only when `meta.schema_version` differs from `SCHEMA_VERSION` in `functions/_lib/db.js` (bump it when the schema changes).
+- Schema migration runs once per isolate and only when `meta.schema_version` differs from `SCHEMA_VERSION` in `functions/_lib/db.js` (bump it when the schema changes). One request does it and `waitUntil` keeps it alive; the others wait for it at most 10 s (`JOB_MS`) and then check and continue themselves, so a request cut off halfway cannot leave the rest waiting. Every step must therefore stay safe to run twice (`tests/schema-resume.test.js`).
 
 ## Staff accounts and roles (phase 1 of the team workspace)
 - **Users table** (`users`, schema v6): `id, name, login (unique, lowercase), pw_hash, role, shop, active, session_ver, created_at, updated_at`. `role` = `owner | manager | florist | courier`; `shop` = `mono` (Mono Flowers) `| friends` (Friends Flower Shop) `| both`. Later phases (status board, tasks, checklists, shifts, dashboard) attach to `users.id`. `shop` sets the default shop filter of the order board; it does not restrict data access.
@@ -118,7 +118,7 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 - **Photo proof**: an item flagged `photo_required` cannot be ticked without at least one photo; the rule is part of the same `UPDATE` (no race) and applies to every role. Photos go through the same upload helper as task photos (`storeUploadedPhoto` in `functions/_lib/media.js`, ≤ 25 MB, the browser downsizes to 1600 px).
 - **Permissions** (server-side, `functions/_lib/checklists.js` + `perm.js`): owner/manager see and tick everything and manage templates and history; florist/courier only see (and may tick/uncheck, upload photos) runs whose `roles` contain their role and whose shop fits theirs (`both` = any), and only on today ± 1 day (Tbilisi). Invisible runs and items answer 404. Photos: owner/manager may delete any; others only their own, and only while the item is unticked.
 - **API**: `GET /api/checklists[?date=]`, `GET /api/checklists/history?days=` (manager), `GET /api/checklists/runs/:id` (with the log), `PATCH /api/checklists/items/:id {checked}`, `POST /api/checklists/items/:id/photos`, `GET|DELETE /api/checklists/items/:id/photos/:mid`, `GET|POST /api/checklists/templates`, `PUT|DELETE /api/checklists/templates/:id` (`?runs=1` also deletes its runs and photos).
-- **UI**: a „დღის ჩეკლისტები“ card with progress bars at the top of the tasks tab (amber ≤ 60 min before the deadline, red after it or for unfinished past days, green when done) opens the checklist with large tap targets; „მეტი“ → „ჩეკლისტების ისტორია“ and „ჩეკლისტის შაბლონები“ (owner/manager).
+- **UI**: „დღის ჩეკლისტები“ on the home and tasks screens has one row per list (deadline, what is left, amber ≤ 60 min before the deadline, red after it, green when done); one tap opens the checklist with large tap targets; „მეტი“ → „ჩეკლისტების ისტორია“ and „ჩეკლისტის შაბლონები“ (owner/manager).
 
 ## Shifts (phase 5, schema v10)
 - **Tables**: `shift_presets` (editable named time windows, seeded once as „დილის ცვლა“ 09:00–15:00, „საღამოს ცვლა“ 15:00–21:00, „სრული დღე“ 09:00–21:00) and `shifts` (user, shop mono|friends, date in Tbilisi time, start/end `HH:MM` on the same day, optional note). A shift cannot end before or at its start (overnight shifts are not modelled).
@@ -192,6 +192,7 @@ If the owner is locked out: `node scripts/hash-password.mjs` prints a hash for a
 ## Activity log (part 7 of the redesign, no schema change)
 - **„მეტი“ → „აქტივობა“** (owner and manager): one Tbilisi day at a time, newest first, grouped by hour, with a person picker and a filter (all, orders, tasks, other).
 - `GET /api/activity?day=YYYY-MM-DD[&user=<id>]` builds the list from records that already exist: order history (created, status, assignee, delivery time, shop, paid), tasks created and done, task comments, write-offs, checklist ticks and shift changes. So past days show up straight away, and nothing extra is written on each action.
+- Each source is its own SELECT and all go in one `batch`: **D1 refuses a compound SELECT with more than 5 terms**, which plain SQLite allows, so `tests/helpers/fake-d1.js` refuses it too.
 - At most 500 entries per day are returned; picking one person narrows it. Traces of a deleted order or task go with it, because their history is deleted with them.
 
 ## Automations (part 8 of the redesign, schema v14)
@@ -221,6 +222,14 @@ Three layers, because iOS treats them differently: the viewport limit (`maximum-
 - **Undo**: after „გაიყიდა“ or „გაუქმება“ the message has a „დაბრუნება“ button for six seconds. Messages shown while a dialog is open appear inside it, otherwise the backdrop would cover them.
 - **States**: one line when there is no internet, one line when an unfinished sale is reopened, „ფასი არ წერია“ on a sale without a price. Leaving an edit returns to the same place in the list.
 - Small grey text has a contrast of at least 4.5:1 in both themes (tested), and touch targets are 44 px. The login page no longer fills in a user name on a new device.
+
+## Everyday polish, round 3 (no schema change)
+- **Failed is not empty**: a screen that could not load says so and has „თავიდან ცდა“ (`failed(key, retry, message)`); it never shows „nothing here“ or another day's numbers.
+- **Checklists**: a row says when only the photo is missing. Finishing a list shows a short message.
+- **Shifts**: today comes first and past days of the week are folded. A new shift is prefilled with that person's last hours (`shFill`); hours typed by hand are kept. The screen refreshes every 15 s.
+- **Points need shifts**: Boss sees which day has none and a button to add them.
+- **After midnight** an app left open moves to the new day (`dayTurn`), including the write-off date, unless the date was picked by hand.
+- **მეტი** is ordered by how often things are used; phone settings and rare owner screens are last.
 
 ## A florist can give a task to the owner (no schema change)
 A florist's new task goes to themselves (default) or to an active owner; the form lists only those, and `POST /api/tasks` refuses anyone else. The owner gets the usual „ახალი დავალება მოგენიჭათ“ notification and sees it among their own tasks; the florist finds it under „ყველა“ and may delete it, as any task they created. Changing the performer of an existing task stays with the owner.

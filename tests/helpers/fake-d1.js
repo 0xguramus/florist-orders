@@ -35,7 +35,8 @@ class Stmt {
 
 export class FakeD1 {
   constructor(path = ':memory:') { this.sql = new DatabaseSync(path); this.sql.exec('PRAGMA foreign_keys = ON'); }
-  prepare(q) { return new Stmt(this, q); }
+  // ნამდვილი D1 ერთ UNION-ში მაქსიმუმ 5 SELECT-ს იღებს („too many terms in compound SELECT“); node:sqlite 500-ს უშვებს და შეცდომას დამალავდა
+  prepare(q) { if ((q.match(/\bUNION\b/gi) || []).length > 4) throw new Error('D1_ERROR: too many terms in compound SELECT: SQLITE_ERROR'); return new Stmt(this, q); }
   async batch(stmts) {
     this.sql.exec('BEGIN');
     try { const out = stmts.map(s => ({ success: true, ...s._exec() })); this.sql.exec('COMMIT'); return out; }

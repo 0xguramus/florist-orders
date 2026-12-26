@@ -152,35 +152,47 @@ async function seedShiftPresets(db) {
 // Bump when SCHEMA changes: a fresh isolate then does one cheap read instead of ~17 DDL writes.
 export const SCHEMA_VERSION = '18';
 
-let ready = null; // per-isolate memo
+let ready = false;   // ამ isolate-ზე სქემა უკვე შემოწმებულია
+let job = null;      // მიმდინარე განახლება: { p, at }
+const JOB_MS = 10000;
 // ვერსიის შემოწმება სხვა მოთხოვნასთან ერთად, ერთ batch-ში (იხ. _middleware.js), რომ ბაზამდე ცალკე გზა არ დასჭირდეს
-export const schemaKnown = () => !!ready;
+export const schemaKnown = () => ready;
 export const schemaVersionStmt = db => db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`);
-export function noteSchema(version) { if (version === SCHEMA_VERSION && !ready) ready = Promise.resolve(); return !!ready; }
-export function ensureSchema(env) {
+export function noteSchema(version) { if (version === SCHEMA_VERSION) ready = true; return ready; }
+// ერთ isolate-ზე განახლებას ერთი მოთხოვნა აკეთებს, დანარჩენები მის დასრულებას ელოდებიან. თუ ის მოთხოვნა შუაში გაწყდა (ტელეფონმა კავშირი დახურა),
+// მისი promise აღარასოდეს სრულდება. ამიტომ (1) waitUntil მას ბოლომდე აცოცხლებს და (2) სხვა JOB_MS-ზე დიდხანს არ ელოდება: თვითონ ამოწმებს და აგრძელებს.
+// განახლების ყოველი ნაბიჯი მეორედ გაშვებისასაც უსაფრთხოა (IF NOT EXISTS, OR IGNORE, სვეტის არსებობის შემოწმება).
+export async function ensureSchema(env, waitUntil, wait = JOB_MS) {
   if (!env.DB) throw new HttpError(500, 'ბაზა არ არის მიერთებული (D1 binding „DB“).');
-  if (!ready) {
-    ready = (async () => {
-      const db = env.DB;
-      const cur = await db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).first('value').catch(() => null); // meta may not exist yet
-      if (cur === SCHEMA_VERSION) return;
-      await migrateOrdersNumberNullable(db);
-      // Idempotent: CREATE ... IF NOT EXISTS never drops data.
-      await db.batch(SCHEMA.map(s => db.prepare(s)));
-      await addColumns(db);
-      await db.batch([`CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, date)`, `CREATE INDEX IF NOT EXISTS idx_orders_assignee ON orders(assignee_id)`].map(q => db.prepare(q)));
-      await seedOwner(db, env);
-      // Seed the default flower list exactly once (an emptied list stays empty).
-      const r = await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('flowers_seeded', datetime('now'))`).run();
-      if (r.meta.changes) {
-        await db.batch(DEFAULT_FLOWERS.map(n => db.prepare('INSERT OR IGNORE INTO flowers (name) VALUES (?)').bind(n)));
-      }
-      await seedChecklists(db);
-      await seedShiftPresets(db);
-      await db.prepare(`INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(SCHEMA_VERSION).run();
-    })().catch(e => { ready = null; throw e; });
+  while (!ready) {
+    if (!job || Date.now() - job.at >= wait) {
+      const mine = job = { at: Date.now(), p: migrate(env).then(() => { ready = true; }).finally(() => { if (job === mine) job = null; }) };
+      waitUntil?.(mine.p.catch(() => {}));
+      await mine.p;
+      return;
+    }
+    let t; const late = new Promise(r => { t = setTimeout(r, Math.max(1, wait - (Date.now() - job.at))); });
+    try { await Promise.race([job.p, late]); } finally { clearTimeout(t); }
   }
-  return ready;
+}
+async function migrate(env) {
+  const db = env.DB;
+  const cur = await db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).first('value').catch(() => null); // meta may not exist yet
+  if (cur === SCHEMA_VERSION) return;
+  await migrateOrdersNumberNullable(db);
+  // Idempotent: CREATE ... IF NOT EXISTS never drops data.
+  await db.batch(SCHEMA.map(s => db.prepare(s)));
+  await addColumns(db);
+  await db.batch([`CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, date)`, `CREATE INDEX IF NOT EXISTS idx_orders_assignee ON orders(assignee_id)`].map(q => db.prepare(q)));
+  await seedOwner(db, env);
+  // Seed the default flower list exactly once (an emptied list stays empty).
+  const r = await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('flowers_seeded', datetime('now'))`).run();
+  if (r.meta.changes) {
+    await db.batch(DEFAULT_FLOWERS.map(n => db.prepare('INSERT OR IGNORE INTO flowers (name) VALUES (?)').bind(n)));
+  }
+  await seedChecklists(db);
+  await seedShiftPresets(db);
+  await db.prepare(`INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(SCHEMA_VERSION).run();
 }
 
 // v4: orders.number becomes optional (NULL allowed; SQLite UNIQUE still blocks duplicate non-empty numbers).
@@ -224,7 +236,7 @@ export const json = (data, status = 200, headers = {}) =>
 // Wraps a handler: ensures schema, converts errors to Georgian JSON errors.
 export const handler = fn => async ctx => {
   try {
-    await ensureSchema(ctx.env);
+    await ensureSchema(ctx.env, ctx.waitUntil && (p => ctx.waitUntil(p)));
     return await fn(ctx);
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.message }, e.status);
