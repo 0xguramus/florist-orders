@@ -21,10 +21,10 @@
 <link rel="preload" href="/fonts/FiraGO-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/FiraGO-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=50">
-<script src="/app.js?v=50" defer></script>
-<script src="/install.js?v=50" defer></script>
-<script src="/push.js?v=50" defer></script>
+<link rel="stylesheet" href="/style.css?v=51">
+<script src="/app.js?v=51" defer></script>
+<script src="/install.js?v=51" defer></script>
+<script src="/push.js?v=51" defer></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -102,8 +102,8 @@
       <button type="button" class="day-card" id="day-card"></button>
       <div id="home-open"></div>
       <div id="home-tasks"></div>
-      <button type="button" class="cl-card home-pt" id="home-points" hidden></button>
-      <section class="cl-card" id="td-cl" aria-label="დღის ჩეკლისტები" hidden></section>
+      <button type="button" class="home-pt" id="home-points" hidden></button>
+      <section class="td-sec" id="td-cl" aria-label="დღის ჩეკლისტები" hidden></section>
     </div>
     <div class="list-tools">
       <div class="search">
@@ -207,7 +207,7 @@
 
   <!-- დავალებები -->
   <section id="view-tasks" class="view">
-    <section class="cl-card" id="cl-card" aria-label="დღის ჩეკლისტები" hidden></section>
+    <section class="td-sec" id="cl-card" aria-label="დღის ჩეკლისტები" hidden></section>
     <form class="qadd" id="task-quick" autocomplete="off">
       <input id="tq-title" type="text" maxlength="200" placeholder="ახალი დავალება…" enterkeyhint="done" aria-label="ახალი დავალება">
       <button type="submit" class="btn primary" aria-label="დამატება"><svg class="ic"><use href="#i-plus"/></svg></button>
@@ -277,7 +277,7 @@
       </div>
       <button type="button" class="icon-btn lg" id="cal-next" aria-label="შემდეგი თვე"><svg class="ic"><use href="#i-chev-r"/></svg></button>
     </div>
-    <div class="seg seg-sm cal-who" id="cal-who" role="tablist">
+    <div class="seg cal-who" id="cal-who" role="tablist">
       <button type="button" data-who="all" class="active" aria-selected="true">ყველა</button>
       <button type="button" data-who="mine" aria-selected="false">ჩემი</button>
     </div>
@@ -359,20 +359,20 @@
 <dialog id="dlg-more">
   <div class="dlg">
     <div class="dlg-h">
-      <h3>მეტი</h3>
+      <h3 tabindex="-1" autofocus>მეტი</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="more-list">
       <section class="more-g">
         <button type="button" data-go="summary"><svg class="ic"><use href="#i-chart"/></svg><span>ანგარიში</span></button>
-        <button type="button" data-go="staff"><svg class="ic"><use href="#i-key"/></svg><span>თანამშრომლები</span></button>
-      </section>
-      <section class="more-g">
         <button type="button" data-go="tasks"><svg class="ic"><use href="#i-task"/></svg><span>დავალებები</span><b class="tab-badge" id="tasks-badge" hidden></b></button>
         <button type="button" data-go="points"><svg class="ic"><use href="#i-star"/></svg><span>ქულები</span></button>
         <button type="button" data-go="shifts"><svg class="ic"><use href="#i-users"/></svg><span>ცვლები</span></button>
+      </section>
+      <section class="more-g">
         <button type="button" data-go="calendar"><svg class="ic"><use href="#i-cal"/></svg><span>კალენდარი</span></button>
         <button type="button" data-go="media"><svg class="ic"><use href="#i-media"/></svg><span>ფოტოები და ვიდეოები</span></button>
+        <button type="button" data-go="staff"><svg class="ic"><use href="#i-key"/></svg><span>თანამშრომლები</span></button>
       </section>
       <section class="more-g">
         <button type="button" id="btn-push" hidden><svg class="ic"><use href="#i-bell"/></svg><span>შეტყობინებები ტელეფონზე</span><small id="push-state"></small></button>
@@ -415,11 +415,11 @@
 <dialog id="dlg-notif">
   <div class="dlg">
     <div class="dlg-h">
-      <h3>შეტყობინებები</h3>
+      <h3 tabindex="-1" autofocus>შეტყობინებები</h3>
       <button type="button" class="nt-all" id="nt-all" hidden>ყველა წაკითხულია</button>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
-    <button type="button" class="nt-push" id="nt-push" hidden><svg class="ic"><use href="#i-phone"/></svg><span>ტელეფონზეც მიიღეთ</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
+    <button type="button" class="nt-push" id="nt-push" hidden><svg class="ic"><use href="#i-bell"/></svg><span>ტელეფონზეც მიიღეთ</span><svg class="ic chev"><use href="#i-chev-r"/></svg></button>
     <div class="nt-list" id="nt-list"></div>
     <button type="button" class="btn ghost full" id="nt-more" hidden>მეტის ჩვენება</button>
   </div>
@@ -429,7 +429,7 @@
 <dialog id="dlg-task">
   <div class="dlg">
     <div class="dlg-h">
-      <h3 id="td-title">დავალება</h3>
+      <h3 id="td-title" tabindex="-1" autofocus>დავალება</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div id="td-main"></div>
@@ -452,13 +452,14 @@
 <dialog id="dlg-taskform">
   <form class="dlg" id="task-form" autocomplete="off" novalidate>
     <div class="dlg-h">
-      <h3 id="tf-title">ახალი დავალება</h3>
+      <h3 id="tf-title" tabindex="-1" autofocus>ახალი დავალება</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <label>სათაური<input id="tfm-title" type="text" maxlength="200" placeholder="მაგ., ვიტრინის მორთვა" required></label>
     <label>აღწერა <span class="opt">არასავალდებულო</span><textarea id="tfm-desc" rows="3" maxlength="2000" placeholder="დეტალები…"></textarea></label>
     <label>შემსრულებელი<select id="tfm-asg"></select></label>
     <label>ვადა <span class="opt">არასავალდებულო</span><input id="tfm-due" type="datetime-local"></label>
+    <p class="hint" id="tfm-pts" hidden>ფლორისტს ქულა მხოლოდ ვადიან დავალებაზე ეწერება.</p>
     <label>პრიორიტეტი
       <select id="tfm-prio"><option value="normal">ჩვეულებრივი</option><option value="important">მნიშვნელოვანი</option><option value="urgent">სასწრაფო</option></select>
     </label>
@@ -476,7 +477,7 @@
 <dialog id="dlg-cl">
   <div class="dlg">
     <div class="dlg-h">
-      <h3 id="cl-title">ჩეკლისტი</h3>
+      <h3 id="cl-title" tabindex="-1" autofocus>ჩეკლისტი</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="cl-sub" id="cl-sub"></div>
@@ -491,7 +492,7 @@
 <dialog id="dlg-clhist">
   <div class="dlg">
     <div class="dlg-h">
-      <h3>ჩეკლისტების ისტორია</h3>
+      <h3 tabindex="-1" autofocus>ჩეკლისტების ისტორია</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="chips" id="clh-days" role="tablist" aria-label="პერიოდი"></div>
@@ -527,7 +528,7 @@
 <dialog id="dlg-cltpl">
   <div class="dlg">
     <div class="dlg-h">
-      <h3>ჩეკლისტის შაბლონები</h3>
+      <h3 tabindex="-1" autofocus>ჩეკლისტის შაბლონები</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <p class="hint">ცვლილება დღევანდელ და მომავალ ჩეკლისტებზე ვრცელდება, თუ მათში ჯერ არაფერი არის მონიშნული. გასული დღეები უცვლელი რჩება.</p>
@@ -539,7 +540,7 @@
 <dialog id="dlg-cltedit">
   <form class="dlg" id="clt-form" autocomplete="off" novalidate>
     <div class="dlg-h">
-      <h3 id="clte-title">ახალი შაბლონი</h3>
+      <h3 id="clte-title" tabindex="-1" autofocus>ახალი შაბლონი</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <label>სახელი<input id="clte-name" type="text" maxlength="60" placeholder="მაგ., გახსნა" required></label>
@@ -567,7 +568,7 @@
 <dialog id="dlg-shift">
   <form class="dlg" id="sh-form" autocomplete="off" novalidate>
     <div class="dlg-h">
-      <h3 id="shf-title">ახალი ცვლა</h3>
+      <h3 id="shf-title" tabindex="-1" autofocus>ახალი ცვლა</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <label id="shf-user-l">თანამშრომელი<select id="shf-user" required></select></label>
@@ -593,7 +594,7 @@
 <dialog id="dlg-shrep">
   <form class="dlg" id="shr-form" autocomplete="off" novalidate>
     <div class="dlg-h">
-      <h3>სწრაფი დამატება</h3>
+      <h3 tabindex="-1" autofocus>სწრაფი დამატება</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <p class="hint" id="shr-hint">აირჩიეთ თანამშრომელი, კვირის დღეები და საათები. ცვლები ამ კვირის შესაბამის დღეებზე დაემატება.</p>
@@ -620,7 +621,7 @@
 <dialog id="dlg-shpre">
   <div class="dlg">
     <div class="dlg-h">
-      <h3>მზა ცვლები</h3>
+      <h3 tabindex="-1" autofocus>მზა ცვლები</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <p class="hint">ამ სიიდან ირჩევთ საათებს ახალი ცვლის დამატებისას. სახელი და დრო შეგიძლიათ შეცვალოთ.</p>
@@ -632,7 +633,7 @@
 <dialog id="dlg-shpredit">
   <form class="dlg" id="shp-form" autocomplete="off" novalidate>
     <div class="dlg-h">
-      <h3 id="shpe-title">ახალი მზა ცვლა</h3>
+      <h3 id="shpe-title" tabindex="-1" autofocus>ახალი მზა ცვლა</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <label>სახელი<input id="shpe-name" type="text" maxlength="60" placeholder="მაგ., დილის ცვლა" required></label>
@@ -651,7 +652,7 @@
 <dialog id="dlg-auto">
   <form class="dlg" id="au-form" autocomplete="off" novalidate>
     <div class="dlg-h">
-      <h3 id="au-title">ახალი წესი</h3>
+      <h3 id="au-title" tabindex="-1" autofocus>ახალი წესი</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <p class="field-l">როცა</p>
@@ -696,7 +697,7 @@
 <dialog id="dlg-flowers">
   <form method="dialog" class="dlg">
     <div class="dlg-h">
-      <h3>ყვავილების სია</h3>
+      <h3 tabindex="-1" autofocus>ყვავილების სია</h3>
       <button class="icon-btn" value="close" aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <ul id="flower-list"></ul>
@@ -712,7 +713,7 @@
 <dialog id="dlg-order">
   <div class="dlg">
     <div class="dlg-h">
-      <h3 id="od-title">გაყიდვა</h3>
+      <h3 id="od-title" tabindex="-1" autofocus>გაყიდვა</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div id="od-body"></div>
@@ -723,7 +724,7 @@
 <dialog id="dlg-account">
   <div class="dlg">
     <div class="dlg-h">
-      <h3>ჩემი პროფილი</h3>
+      <h3 tabindex="-1" autofocus>ჩემი პროფილი</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <div class="acct">
@@ -740,7 +741,7 @@
 <dialog id="dlg-chpw">
   <form class="dlg" id="chpw-form" autocomplete="on" novalidate>
     <div class="dlg-h">
-      <h3>პაროლის შეცვლა</h3>
+      <h3 tabindex="-1" autofocus>პაროლის შეცვლა</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <input type="text" id="chpw-user" autocomplete="username" hidden>
@@ -757,7 +758,7 @@
 <dialog id="dlg-user">
   <form class="dlg" id="user-form" autocomplete="off" novalidate>
     <div class="dlg-h">
-      <h3 id="user-title">ფლორისტის დამატება</h3>
+      <h3 id="user-title" tabindex="-1" autofocus>ფლორისტის დამატება</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <label>სახელი<input id="u-name" type="text" maxlength="60" placeholder="მაგ., ნინო" required></label>
@@ -780,7 +781,7 @@
 <dialog id="dlg-reset">
   <form class="dlg" id="reset-form" autocomplete="off" novalidate>
     <div class="dlg-h">
-      <h3 id="reset-title">პაროლის განახლება</h3>
+      <h3 id="reset-title" tabindex="-1" autofocus>პაროლის განახლება</h3>
       <button type="button" class="icon-btn" data-close aria-label="დახურვა"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
     <label>ახალი პაროლი
